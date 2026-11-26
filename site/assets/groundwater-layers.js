@@ -114,9 +114,9 @@
       return '<div class="gw-well-popup"><b>รหัสบ่อ:</b> ' + val(w.code) + '<br>'
         + '<b>ประเภท:</b> ' + val(w.type) + '<br>'
         + '<b>ม./ต.:</b> ' + (w.moo != null && w.moo !== '' ? 'ม.' + esc(w.moo) + ' ' : '') + val(w.tambon) + '<br>'
-        + '<b>ความลึกเจาะ (ม.):</b> ' + val(w.depth_drill) + '<br>'
-        + '<b>ปริมาณน้ำ (ลบ.ม./ชม.):</b> ' + val(w.yield) + '<br>'
-        + '<b>ระดับน้ำนิ่ง (ม.):</b> ' + val(w.static) + '<br>'
+        + '<b>บ่อลึก:</b> ' + val(w.depth_drill) + ' ม.<br>'
+        + '<b>สูบน้ำได้:</b> ' + val(w.yield) + ' ลบ.ม./ชม.<br>'
+        + '<b>เจอน้ำที่ความลึก:</b> ' + val(w.static) + ' ม. (ตอนยังไม่สูบ)<br>'
         + '<a class="popup-nav-btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + dest + '">นำทางด้วย Google Maps</a></div>';
     }
 

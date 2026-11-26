@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แหล่งน้ำใกล้ฉัน — กว๊านกักเก็บ จังหวัดพะเยา</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@600;700;800&family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="/assets/dashboard-theme.css">
+<link rel="stylesheet" href="/near/near.css">
+</head>
+<body class="dashboard-scoped">
+<!-- แถบหัวแบบเดียวกับแดชบอร์ดหลัก (site/index.html .app-header) -->
+<header class="app-header">
+  <div class="header-brand">
+    <div class="eyebrow">กว๊านกักเก็บ แดชบอร์ดศูนย์ข้อมูลแหล่งน้ำ จังหวัดพะเยา</div>
+    <h1>KwanKukkeb – แหล่งน้ำใกล้ฉัน</h1>
+  </div>
+  <nav class="main-nav">
+    <a href="/"><span>📊 แดชบอร์ดหลัก</span></a>
+    <a class="active" href="/near/" aria-current="page"><span>📍 แหล่งน้ำใกล้ฉัน</span></a>
+  </nav>
+</header>
+
+<main class="near-layout">
+  <section class="near-card near-map-col">
+    <div class="sec-head">
+      <div class="sec-num">📍</div>
+      <h2>แหล่งน้ำรอบตัวคุณ</h2>
+      <span class="sec-sub">เลือกตำแหน่งและรัศมี แล้วดูแหล่งน้ำกับข้อมูลน้ำบาดาลใกล้เคียง</span>
+    </div>
+    <div class="near-controls">
+      <button type="button" id="nearLocateBtn" class="near-btn">📍 ใช้ตำแหน่งของฉัน</button>
+      <span class="near-hint">หรือแตะบนแผนที่เพื่อเลือกตำแหน่ง</span>
+    </div>
+    <div class="near-radius-row">
+      <label for="nearRadius">รัศมี <strong id="nearRadiusLabel">2 กม.</strong></label>
+      <input id="nearRadius" type="range" min="0" max="5" step="1" value="2">
+    </div>
+
+    <!-- แผนที่ + ปุ่ม "ชั้นข้อมูล" มุมขวาบน แบบเดียวกับแผนที่หลัก (.map-stage / .map-layer-control) -->
+    <div class="map-stage" id="nearMapStage">
+      <div id="nearMap" class="near-map"></div>
+      <div class="map-layer-control">
+        <button class="mlc-toggle" id="nearLayerToggle" type="button" aria-expanded="false" aria-controls="nearLayerPanel">🗂️ ชั้นข้อมูล <span id="nearLayerArrow">▾</span></button>
+        <div class="mlc-panel" id="nearLayerPanel">
+          <div class="mlc-section-title">จุดบนแผนที่</div>
+          <label class="mlc-opt mlc-parent"><input type="checkbox" id="nearToggleSurface" checked><span class="mlc-dot dot-surface"></span>แหล่งน้ำผิวดิน</label>
+          <label class="mlc-opt mlc-parent"><input type="checkbox" id="nearToggleWells" checked><span class="mlc-dot dot-well"></span>บ่อบาดาล</label>
+          <label class="mlc-opt"><input type="checkbox" id="nearToggleUsable"><span class="mlc-dot dot-ok"></span>เฉพาะที่ใช้งานได้</label>
+          <div class="mlc-divider"></div>
+          <div class="mlc-section-title">ชั้นข้อมูลน้ำบาดาล</div>
+          <label class="mlc-opt"><input type="checkbox" id="nearLayerGwav"><span class="mlc-dot dot-gwav"></span>ศักยภาพน้ำบาดาล (GWAV)</label>
+          <label class="mlc-opt"><input type="checkbox" id="nearLayerHydro"><span class="mlc-dot dot-hydro"></span>ชั้นหินอุ้มน้ำ</label>
+          <label class="mlc-opt"><input type="checkbox" id="nearLayerBounds"><span class="mlc-dot dot-bounds"></span>ขอบเขตอำเภอ/ตำบล</label>
+        </div>
+      </div>
+    </div>
+    <div class="near-legend">
+      <span class="lg"><i class="dot dot-surface"></i> แหล่งน้ำผิวดิน</span>
+      <span class="lg"><i class="dot dot-well"></i> บ่อบาดาล</span>
+      <span class="lg"><i class="dot dot-origin"></i> ตำแหน่งที่เลือก</span>
+    </div>
+    <div class="gwav-legend" id="nearGwavLegend">
+      <div class="gwav-title">ศักยภาพน้ำบาดาล (GWAV): ความเค็ม (ตัวอักษร) × ปริมาณน้ำ (1–4)</div>
+      <div class="gwav-row"><i class="sw sw-b"></i> B น้ำจืด (&lt;500 มก./ล.)</div>
+      <div class="gwav-row"><i class="sw sw-g"></i> G น้ำกร่อย (500-1,500 มก./ล.)</div>
+      <div class="gwav-row"><i class="sw sw-r"></i> R น้ำเค็ม (&gt;1,500 มก./ล.)</div>
+      <div class="gwav-row">ปริมาณน้ำ 1 = &lt;2 · 2 = 2–10 · 3 = 10–20 · 4 = &gt;20 ลบ.ม./ชม. (สีเข้มขึ้นตามปริมาณ)</div>
+    </div>
+  </section>
+
+  <section class="near-card near-info-col">
+    <div class="sec-head">
+      <div class="sec-num">📋</div>
+      <h2>ผลการค้นหา</h2>
+    </div>
+    <div id="nearStatus" class="near-status" role="status" aria-live="polite"></div>
+    <div id="nearSummary" class="near-summary"></div>
+    <div id="nearGroundCard" class="near-ground"></div>
+    <ul id="nearList" class="near-list"></ul>
+  </section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="/assets/runtime-config.js"></script>
+<script src="/assets/water-data-loader.js"></script>
+<script src="/assets/cluster-icon.js"></script>
+<script src="/assets/map-popup.js"></script>
+<script src="/near/near-logic.js"></script>
+<script src="/near/near-app.js"></script>
+</body>
+</html>

@@ -2,7 +2,6 @@
 (function (global) {
   'use strict';
   const BASE = '/data/groundwater/';
-  const OUTER = [[17, 98.5], [17, 101.5], [21, 101.5], [21, 98.5]];
   const ERR_TEXT = 'โหลดข้อมูลชั้นน้ำบาดาลไม่สำเร็จ';
   const PARTIAL_TEXT = 'ขอบเขตแสดงระดับตำบล (อปท. นี้ดูแลบางหมู่)';
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,10 +47,16 @@
       if (rules && rules.tambons) partial = Object.keys(rules.tambons).some((t) => !(rules.tambons[t] && rules.tambons[t].full));
     }
     const scoped = Array.isArray(tambons);
+    let clipRenderer = null, clipSrc = null;
+    if (scoped) {
+      const pane = map.getPane('gwClipPane') || map.createPane('gwClipPane');
+      pane.style.zIndex = 390; // ใต้ overlayPane(400) ที่มีเส้นขอบเหลือง และใต้หมุด
+      clipRenderer = L.svg({ pane: 'gwClipPane' });
+    }
 
     const cache = { gwav: null, hydro: null, bounds: null, wells: null };
     const layers = { gwav: null, hydro: null, wells: null };
-    let scopeFc = null, mask = null, outline = null;
+    let scopeFc = null, outline = null;
 
     function setNote(text, isError) {
       if (!note) return;
@@ -96,16 +101,44 @@
     function updateMask() {
       const any = cbG.checked || cbH.checked || cbW.checked;
       if (!any || !scopeFc || !scopeFc.features.length) {
-        if (mask) { map.removeLayer(mask); mask = null; }
         if (outline) { map.removeLayer(outline); outline = null; }
         return;
       }
-      if (!mask) {
-        const holes = [];
-        scopeFc.features.forEach((f) => outerRings(f).forEach((r) => holes.push(r)));
-        mask = L.polygon([OUTER].concat(holes), { color: '#1c1b4b', stroke: false, fillColor: '#1c1b4b', fillOpacity: 0.45, interactive: false, className: 'gw-scope-mask' }).addTo(map);
+      if (!outline) {
         outline = L.geoJSON(scopeFc, { style: () => ({ color: '#fde047', weight: 2.5, fill: false, interactive: false, className: 'gw-scope-outline' }), interactive: false }).addTo(map);
       }
+    }
+    function ensureClip() {
+      if (!scoped || !scopeFc || !scopeFc.features.length) return;
+      if (clipSrc && document.getElementById('gw-scope-clip')) return;
+      if (!clipSrc) {
+        clipSrc = L.geoJSON(scopeFc, { pane: 'gwClipPane', renderer: clipRenderer, interactive: false, style: () => ({ stroke: false, fill: false }) }).addTo(map);
+      }
+      const paneEl = map.getPane('gwClipPane');
+      const svg = paneEl && paneEl.querySelector('svg');
+      const g = svg && svg.querySelector(':scope > g');
+      if (!svg || !g) return;
+      const NS = 'http://www.w3.org/2000/svg';
+      const XLINK = 'http://www.w3.org/1999/xlink';
+      const defs = document.createElementNS(NS, 'defs');
+      const clipPath = document.createElementNS(NS, 'clipPath');
+      clipPath.setAttribute('id', 'gw-scope-clip');
+      clipPath.setAttribute('clipPathUnits', 'userSpaceOnUse');
+      let i = 0;
+      clipSrc.eachLayer((lyr) => {
+        const el = lyr.getElement && lyr.getElement();
+        if (!el) return;
+        const id = 'gw-clip-src-' + (i++);
+        el.setAttribute('id', id);
+        const use = document.createElementNS(NS, 'use');
+        use.setAttribute('href', '#' + id);
+        use.setAttributeNS(XLINK, 'xlink:href', '#' + id);
+        use.setAttribute('clip-rule', 'evenodd');
+        clipPath.appendChild(use);
+      });
+      defs.appendChild(clipPath);
+      svg.insertBefore(defs, svg.firstChild);
+      g.setAttribute('clip-path', 'url(#gw-scope-clip)');
     }
 
     function wellHtml(w) {
@@ -121,14 +154,15 @@
     }
 
     function makeLayer(key, data) {
+      const clipOpts = scoped && clipRenderer && scopeFc && scopeFc.features.length ? { pane: 'gwClipPane', renderer: clipRenderer } : null;
       if (key === 'gwav') {
-        return L.geoJSON(data, { style: (f) => NL.gwavStyle(f.properties && (f.properties.code || f.properties.gwav)) });
+        return L.geoJSON(data, Object.assign({ style: (f) => NL.gwavStyle(f.properties && (f.properties.code || f.properties.gwav)) }, clipOpts));
       }
       if (key === 'hydro') {
-        return L.geoJSON(data, {
+        return L.geoJSON(data, Object.assign({
           style: () => ({ color: '#0d9488', weight: 1, fillOpacity: 0.15 }),
-          onEachFeature: (f, lyr) => lyr.bindTooltip(esc((f.properties && f.properties.name_th) || ''))
-        });
+          onEachFeature: (f, lyr) => lyr.bindTooltip(esc((f.properties && f.properties.name_th) || ''), { className: 'gw-hydro-tip' })
+        }, clipOpts));
       }
       let wells = NL.expandWells(data).filter((w) => w.coord_ok === true && Number.isFinite(w.lat) && Number.isFinite(w.lng));
       if (scoped && scopeFc) wells = wells.filter((w) => NL.featureAt({ lat: w.lat, lng: w.lng }, scopeFc));
@@ -165,6 +199,7 @@
         if (scoped) buildScope(res[1]);
         if (!layers[key]) layers[key] = makeLayer(key, res[0]);
         if (!map.hasLayer(layers[key])) layers[key].addTo(map);
+        if (key !== 'wells') ensureClip();
         if (key !== 'wells' && layers[key].bringToBack) layers[key].bringToBack();
         updateMask();
         refreshNote();

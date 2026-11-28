@@ -39,6 +39,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/line/webhook"
+  to = "/.netlify/functions/line-webhook"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/near-weather"
+  to = "/.netlify/functions/near-weather"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/waterresources"
   to = "/.netlify/functions/waterresources"
   status = 200

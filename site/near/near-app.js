@@ -158,6 +158,351 @@
     card.innerHTML = `<h2>ใต้พื้นที่นี้</h2>${body}<p class="near-note">${MSG.note}</p>`;
   }
 
+  // ---------- อากาศ + ฝน/ระดับน้ำ (พยากรณ์ผ่าน /api/near-weather, น้ำเรียก thaiwater ตรง) ----------
+  const THAIWATER_RAIN_URL = 'https://api-v3.thaiwater.net/api/v1/thaiwater30/public/rain_24h?province_code=56';
+  const THAIWATER_WL_URL = 'https://api-v3.thaiwater.net/api/v1/thaiwater30/public/waterlevel_load?province_code=56';
+  const SITUATION_LABEL = { 1: 'น้ำน้อยวิกฤต', 2: 'น้ำน้อย', 3: 'ปกติ', 4: 'น้ำมาก', 5: 'ล้นตลิ่ง' };
+  const WEATHER_COND = {
+    1000: '☀️', 1003: '⛅', 1006: '☁️', 1009: '☁️',
+    1030: '🌫️', 1135: '🌫️', 1147: '🌫️',
+    1150: '🌦️', 1153: '🌦️', 1168: '🌦️', 1171: '🌦️',
+    1063: '🌦️', 1180: '🌦️', 1183: '🌧️', 1186: '🌧️', 1189: '🌧️', 1192: '⛈️', 1195: '⛈️', 1198: '🌧️', 1201: '⛈️',
+    1240: '🌦️', 1243: '🌧️', 1246: '⛈️',
+    1087: '⛈️', 1273: '⛈️', 1276: '⛈️', 1279: '⛈️', 1282: '⛈️'
+  };
+  const DAY_LABELS = ['วันนี้', 'พรุ่งนี้', 'มะรืน'];
+  const THAI_WEEKDAYS = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  const THAI_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const weatherCache = new Map();
+  let weatherRequest = 0;
+  let thaiwaterPromise = null;
+
+  const roundWeatherCoord = (v) => (Math.round(Number(v) / 0.05) * 0.05).toFixed(2);
+  const stLabel = (name) => {
+    const s = String(name || '').trim();
+    if (!s) return 'สถานีวัดใกล้เคียง';
+    return s.startsWith('สถานี') ? s : 'สถานี' + s;
+  };
+
+  function parseThaiDateTimeMs(s) {
+    if (!s) return NaN;
+    const str = String(s).trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?/.exec(str);
+    if (m) {
+      return Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}+07:00`);
+    }
+    return Date.parse(str);
+  }
+
+  function fmtThaiStamp(s) {
+    if (!s) return '';
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/.exec(String(s).trim());
+    if (!m) return String(s).trim();
+    const mon = THAI_MONTHS[Number(m[2]) - 1] || m[2];
+    return `${Number(m[3])} ${mon} ${m[4]}:${m[5]}`;
+  }
+
+  async function fetchThaiwaterJson(url) {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 8000);
+    try {
+      const r = await fetch(url, { signal: ac.signal });
+      if (!r.ok) { if (r.body) r.body.cancel().catch(() => {}); return null; } // ทิ้ง body ที่ไม่ได้อ่าน ไม่ให้ request ค้าง
+      return await r.json();
+    } catch (e) {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function loadThaiwater() {
+    if (!thaiwaterPromise) {
+      thaiwaterPromise = Promise.all([
+        fetchThaiwaterJson(THAIWATER_RAIN_URL),
+        fetchThaiwaterJson(THAIWATER_WL_URL)
+      ]).then(([rainRaw, wlRaw]) => {
+        const toCoord = (st) => {
+          const lat = Number(st && st.tele_station_lat);
+          const lng = Number(st && st.tele_station_long);
+          return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+        };
+        const rainRows = rainRaw && rainRaw.result === 'OK' && Array.isArray(rainRaw.data)
+          ? rainRaw.data.map((r) => {
+            const st = r && r.station;
+            const c = toCoord(st);
+            if (!c) return null;
+            return {
+              name: (st && st.tele_station_name && st.tele_station_name.th) || '',
+              amphoe: (r && r.geocode && r.geocode.amphoe_name && r.geocode.amphoe_name.th) || '',
+              lat: c.lat,
+              lng: c.lng,
+              value: r.rain_24h,
+              at: r.rainfall_datetime || ''
+            };
+          }).filter(Boolean)
+          : null;
+        const wlList = wlRaw && wlRaw.waterlevel_data && wlRaw.waterlevel_data.result === 'OK' && Array.isArray(wlRaw.waterlevel_data.data)
+          ? wlRaw.waterlevel_data.data
+          : null;
+        const wlRows = wlList
+          ? wlList.map((r) => {
+            const st = r && r.station;
+            const c = toCoord(st);
+            if (!c) return null;
+            return {
+              name: (st && st.tele_station_name && st.tele_station_name.th) || '',
+              amphoe: (r && r.geocode && r.geocode.amphoe_name && r.geocode.amphoe_name.th) || '',
+              lat: c.lat,
+              lng: c.lng,
+              storage_percent: r.storage_percent,
+              situation_level: r.situation_level,
+              at: r.waterlevel_datetime || ''
+            };
+          }).filter(Boolean)
+          : null;
+        return { rain: rainRows, waterlevel: wlRows };
+      });
+    }
+    return thaiwaterPromise;
+  }
+
+  function nearestFreshStation(list, origin) {
+    if (!Array.isArray(list) || !list.length || !origin) return null;
+    const cutoff = Date.now() - 48 * 3600 * 1000;
+    let best = null;
+    list.forEach((st) => {
+      const ts = parseThaiDateTimeMs(st.at);
+      if (!Number.isFinite(ts) || ts < cutoff) return;
+      const dist = NL.haversineMeters(origin, { lat: st.lat, lng: st.lng });
+      if (!best || dist < best.distance) best = Object.assign({}, st, { distance: dist });
+    });
+    return best;
+  }
+
+  function forecastDayLabel(dateStr, idx) {
+    if (idx < 2) return DAY_LABELS[idx];
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+    if (!m) return DAY_LABELS[2];
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    return Number.isNaN(d.getTime()) ? DAY_LABELS[2] : THAI_WEEKDAYS[d.getUTCDay()];
+  }
+
+  let shownStations = { rain: null, level: null, origin: null };
+  let stationMarker = null;
+
+  function stationPopupHtml(st, kind) {
+    const isRain = kind === 'rain';
+    const titlePrefix = isRain ? '🌧️ สถานีวัดฝน' : '🌊 สถานีวัดระดับน้ำ';
+    const amphoeLine = st.amphoe ? `<div style="color:#666;font-size:11.5px;margin-top:2px;">อ.${esc(st.amphoe)}</div>` : '';
+    let valHtml = '';
+    if (isRain) {
+      valHtml = `<div>🌧️ ฝน 24 ชม.: <b>${esc(st.value)} มม.</b></div>`;
+    } else {
+      const lv = Number(st.situation_level);
+      const lvCls = lv >= 1 && lv <= 5 ? `nw-lv-${lv}` : 'nw-lv-0';
+      const sit = SITUATION_LABEL[lv] || '-';
+      const hasPct = st.storage_percent != null && st.storage_percent !== '' && Number.isFinite(Number(st.storage_percent));
+      const pillText = hasPct ? `${sit} ${Math.round(Number(st.storage_percent))}%` : sit;
+      valHtml = `<div><span class="nw-pill ${lvCls}">${esc(pillText)}</span> ของความจุลำน้ำ</div>`;
+    }
+    const stamp = fmtThaiStamp(st.at);
+    const stampHtml = stamp ? `<div>🕒 วัดเมื่อ ${esc(stamp)}</div>` : '';
+    const coordParam = `${st.lat},${st.lng}`;
+    return `<div class="near-popup" style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;">`
+      + `<b style="color:#0d47a1;font-size:14px;">${titlePrefix} ${esc(stLabel(st.name))}</b>`
+      + amphoeLine
+      + `<div style="font-size:12px;color:#333;line-height:1.8;margin:6px 0;">`
+      + valHtml
+      + stampHtml
+      + `<div>📏 ห่างจากคุณ ${esc(fmtDist(st.distance))}</div>`
+      + `<div style="color:#999;font-size:11px;">📍 ${esc(st.lat.toFixed(5))}, ${esc(st.lng.toFixed(5))}</div>`
+      + `</div>`
+      + `<a href="https://www.google.com/maps/dir/?api=1&destination=${coordParam}" target="_blank" rel="noopener" class="nav popup-nav-btn">🗺️ นำทางด้วย Google Maps</a>`
+      + `<div style="margin-top:6px;font-size:11px;color:#8584a8;text-align:center;">ข้อมูล: คลังข้อมูลน้ำแห่งชาติ (thaiwater.net)</div>`
+      + `</div>`;
+  }
+
+  function showStationOnMap(kind) {
+    const st = shownStations[kind];
+    const origin = shownStations.origin;
+    if (!st || !origin || !Number.isFinite(st.lat) || !Number.isFinite(st.lng)) return;
+    if (stationMarker) {
+      if (stationMarker.closePopup) stationMarker.closePopup();
+      map.removeLayer(stationMarker);
+      stationMarker = null;
+    }
+    const pinKind = kind === 'rain' ? 'rain' : 'level';
+    stationMarker = L.marker([st.lat, st.lng], {
+      icon: L.divIcon({
+        className: '',
+        html: `<div class="nw-station-pin nw-station-pin--${pinKind}"></div>`,
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      }),
+      keyboard: false,
+      zIndexOffset: 500
+    }).addTo(map);
+    WaterMapPopup.bind(stationMarker, map, () => stationPopupHtml(st, pinKind), { maxWidth: 280 });
+    stationMarker.openPopup();
+    map.fitBounds(L.latLngBounds([[origin.lat, origin.lng], [st.lat, st.lng]]), { padding: [40, 40], maxZoom: 15 });
+    if (window.innerWidth <= 820) {
+      const stage = $('nearMapStage');
+      if (stage && stage.scrollIntoView) stage.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }
+
+  function renderWeather(data, origin) {
+    const card = $('nearWeatherCard');
+    if (!card) return;
+    if (origin !== shownStations.origin && stationMarker) {
+      if (stationMarker.closePopup) stationMarker.closePopup();
+      map.removeLayer(stationMarker);
+      stationMarker = null;
+    }
+    if (!origin) {
+      shownStations = { rain: null, level: null, origin: null };
+      card.innerHTML = '';
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const w = data || {};
+    if (w.loading && !w.forecast && !w.thaiwater) {
+      shownStations = { rain: null, level: null, origin };
+      card.innerHTML = '<h2>🌦️ สภาพอากาศรอบตัวคุณ</h2><p class="near-weather-loading">กำลังโหลดข้อมูลอากาศ…</p>';
+      return;
+    }
+
+    const fc = w.forecast && w.forecast.ok ? w.forecast : null;
+    const days = fc && Array.isArray(fc.days) ? fc.days.slice(0, 3) : [];
+    const tw = w.thaiwater || null;
+    const rainSt = tw && tw.rain ? nearestFreshStation(tw.rain, origin) : null;
+    const wlSt = tw && tw.waterlevel ? nearestFreshStation(tw.waterlevel, origin) : null;
+    shownStations = { rain: rainSt, level: wlSt, origin };
+
+    const blocks = [];
+    if (days.length) {
+      const tiles = days.map((d, idx) => {
+        const label = forecastDayLabel(d.date, idx);
+        const cond = WEATHER_COND[d.code] || '🌤️';
+        let tempTxt = '-';
+        if (d.mintemp_c != null && d.maxtemp_c != null) tempTxt = `${Math.round(d.mintemp_c)}–${Math.round(d.maxtemp_c)}°`;
+        else if (d.maxtemp_c != null) tempTxt = `${Math.round(d.maxtemp_c)}°`;
+        else if (d.mintemp_c != null) tempTxt = `${Math.round(d.mintemp_c)}°`;
+
+        let pctVal = null;
+        let tileCls = 'nw-tile';
+        let rainCls = '';
+        if (d.chance_of_rain != null) {
+          pctVal = Math.round(d.chance_of_rain);
+          if (pctVal >= 60) { tileCls += ' nw-tile-high'; rainCls = ' nw-rain-high'; }
+          else if (pctVal >= 30) { rainCls = ' nw-rain-mid'; }
+        }
+        const rainTxt = pctVal != null ? `💧${pctVal}%` : '-';
+
+        let mmHtml = '';
+        if (d.totalprecip_mm != null && Number(d.totalprecip_mm) > 0) {
+          const rawMm = Number(d.totalprecip_mm);
+          const mmTxt = Number.isInteger(rawMm) ? String(rawMm) : rawMm.toFixed(1).replace(/\.0$/, '');
+          mmHtml = `<div class="nw-tile-mm">${esc(idx > 0 ? `~${mmTxt} มม.` : `${mmTxt} มม.`)}</div>`;
+        }
+
+        return `<div class="${tileCls}"><div class="nw-tile-day">${esc(label)}</div><div class="nw-tile-ico">${esc(cond)}</div><div class="nw-tile-temp">${esc(tempTxt)}</div><div class="nw-tile-rain${rainCls}">${esc(rainTxt)}</div>${mmHtml}</div>`;
+      }).join('');
+      blocks.push(`<div class="nw-strip">${tiles}</div>`);
+    }
+
+    if (fc) {
+      const d0 = days[0] || {};
+      const cur = fc.current || {};
+      const wind = cur.wind_kph != null ? cur.wind_kph : d0.maxwind_kph;
+      const hum = cur.humidity != null ? cur.humidity : d0.avghumidity;
+      const sumParts = [];
+      if (wind != null) sumParts.push(`ลม ${Math.round(wind)} กม./ชม.`);
+      if (hum != null) sumParts.push(`ชื้น ${Math.round(hum)}%`);
+      if (days.length) {
+        const nextIdx = days.findIndex((d) => d && d.chance_of_rain != null && Math.round(d.chance_of_rain) >= 50);
+        if (nextIdx !== -1) {
+          sumParts.push(`ฝนครั้งถัดไป: ${forecastDayLabel(days[nextIdx].date, nextIdx)} ${Math.round(days[nextIdx].chance_of_rain)}%`);
+        } else {
+          sumParts.push('3 วันนี้ฝนน้อย');
+        }
+      }
+      if (sumParts.length) {
+        blocks.push(`<div class="nw-summary">${esc(sumParts.join(' · '))}</div>`);
+      }
+    }
+
+    if (rainSt && rainSt.value != null && rainSt.value !== '') {
+      const stamp = fmtThaiStamp(rainSt.at);
+      const subParts = [stLabel(rainSt.name)];
+      if (stamp) subParts.push(stamp);
+      blocks.push(`<div class="nw-row"><span class="nw-lbl">🌧️ ฝน 24 ชม.</span><span class="nw-val">${esc(rainSt.value)} มม. <small class="nw-dist">(ห่าง ${esc(fmtDist(rainSt.distance))})</small></span></div><button type="button" class="nw-sub nw-station-link" data-station="rain" aria-label="แสดงสถานีบนแผนที่">📍 <span class="nw-station-txt">${esc(subParts.join(' · '))}</span></button>`);
+    }
+
+    if (wlSt) {
+      const lv = Number(wlSt.situation_level);
+      const lvCls = lv >= 1 && lv <= 5 ? `nw-lv-${lv}` : 'nw-lv-0';
+      const sit = SITUATION_LABEL[lv] || '-';
+      const hasPct = wlSt.storage_percent != null && wlSt.storage_percent !== '' && Number.isFinite(Number(wlSt.storage_percent));
+      const pillText = hasPct ? `${sit} ${Math.round(Number(wlSt.storage_percent))}%` : sit;
+      blocks.push(`<div class="nw-row"><span class="nw-lbl">🌊 ระดับน้ำ</span><span class="nw-val"><span class="nw-pill ${lvCls}">${esc(pillText)}</span></span></div><button type="button" class="nw-sub nw-station-link" data-station="level" aria-label="แสดงสถานีบนแผนที่">📍 <span class="nw-station-txt">${esc(stLabel(wlSt.name))} · ห่าง ${esc(fmtDist(wlSt.distance))}</span></button>`);
+    }
+
+    const alerts = fc && Array.isArray(fc.alerts) ? fc.alerts.filter((a) => a && (a.headline || a.event)) : [];
+    if (alerts.length) {
+      const msg = alerts.map((a) => a.headline || a.event).filter(Boolean).join(' · ');
+      blocks.push(`<div class="nw-alert">⚠️ คำเตือน: ${esc(msg)}</div>`);
+    }
+
+    if (!blocks.length) {
+      card.innerHTML = '<h2>🌦️ สภาพอากาศรอบตัวคุณ</h2><p class="near-weather-loading">ยังโหลดข้อมูลอากาศไม่ได้ ลองใหม่ภายหลัง</p>';
+      return;
+    }
+
+    const src = '<p class="near-note">ข้อมูล: พยากรณ์ <a href="https://www.weatherapi.com/" target="_blank" rel="noopener">WeatherAPI.com</a> · ฝน/ระดับน้ำ <a href="https://www.thaiwater.net/" target="_blank" rel="noopener">thaiwater.net</a> · อัปเดตทุก 1 ชม.</p>';
+    card.innerHTML = `<h2>🌦️ สภาพอากาศรอบตัวคุณ</h2><div class="nw-list">${blocks.join('')}</div>${src}`;
+  }
+
+  function loadWeather(origin) {
+    if (!origin) return;
+    const reqId = ++weatherRequest;
+    const qLat = roundWeatherCoord(origin.lat);
+    const qLng = roundWeatherCoord(origin.lng);
+    const cacheId = `${qLat},${qLng}`;
+    const snap = { loading: true, forecast: weatherCache.has(cacheId) ? weatherCache.get(cacheId) : null, thaiwater: null };
+    let forecastDone = weatherCache.has(cacheId);
+    let twDone = false;
+
+    const update = () => {
+      if (reqId !== weatherRequest) return;
+      snap.loading = !(forecastDone && twDone);
+      renderWeather(snap, origin);
+    };
+
+    if (!forecastDone) {
+      fetch(`/api/near-weather?lat=${encodeURIComponent(qLat)}&lng=${encodeURIComponent(qLng)}`)
+        .then((r) => { if (r.ok) return r.json(); if (r.body) r.body.cancel().catch(() => {}); return null; })
+        .catch(() => null)
+        .then((fc) => {
+          forecastDone = true;
+          const okFc = fc && fc.ok ? fc : null;
+          if (okFc) weatherCache.set(cacheId, okFc);
+          snap.forecast = okFc;
+          update();
+        });
+    }
+
+    loadThaiwater().then((tw) => {
+      twDone = true;
+      snap.thaiwater = tw;
+      update();
+    });
+
+    update();
+  }
+
   function renderList() {
     const ul = $('nearList');
     ul.innerHTML = '';
@@ -280,7 +625,7 @@
   };
   const syncHydro = () => syncOverlay('hydro', $('nearLayerHydro').checked, loadHydro, (d) => L.geoJSON(d, {
     style: { weight: 1, color: '#7c2d12', fillColor: '#fdba74', fillOpacity: 0.25 },
-    onEachFeature: (f, l) => l.bindTooltip(esc((f.properties && f.properties.name_th) || ''))
+    onEachFeature: (f, l) => l.bindTooltip(esc((f.properties && f.properties.name_th) || ''), { className: 'gw-hydro-tip' })
   }));
   function syncBounds() {
     if (!$('nearLayerBounds').checked) { if (overlays.bounds) map.removeLayer(overlays.bounds); return; }
@@ -310,6 +655,7 @@
     if (originMarker) map.removeLayer(originMarker);
     originMarker = L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="near-origin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false }).addTo(map);
     render(true);
+    loadWeather(origin);
     if (!state.gwav || !state.hydro) {
       await Promise.all([loadGwav(), loadHydro()]);
       if (state.origin === origin) renderGround();
@@ -318,12 +664,13 @@
 
   // เลขคำขอ GPS: ผล GPS ที่มาช้าหลังผู้ใช้แตะแผนที่จะถูกทิ้ง
   let geoRequest = 0;
+  let dataReady = Promise.resolve();
   function locate() {
     if (!navigator.geolocation) { setStatus(MSG.denied, true); return; }
     const id = ++geoRequest;
     setStatus('กำลังค้นหาตำแหน่ง…');
     navigator.geolocation.getCurrentPosition(
-      (pos) => { if (id === geoRequest) setOrigin(pos.coords.latitude, pos.coords.longitude, true); },
+      (pos) => { if (id === geoRequest) dataReady.then(() => { if (id === geoRequest) setOrigin(pos.coords.latitude, pos.coords.longitude, true); }); },
       () => { if (id === geoRequest) setStatus(MSG.denied, true); },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -342,6 +689,10 @@
 
   // ---------- events ----------
   $('nearLocateBtn').addEventListener('click', (e) => { e.preventDefault(); locate(); });
+  if ($('nearWeatherCard')) $('nearWeatherCard').addEventListener('click', (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('.nw-station-link') : null;
+    if (el) showStationOnMap(el.dataset.station);
+  });
   map.on('click', (e) => { geoRequest++; setOrigin(e.latlng.lat, e.latlng.lng, false); });
   ['nearRadius', 'nearToggleSurface', 'nearToggleWells', 'nearToggleUsable'].forEach((id) => $(id).addEventListener('input', () => {
     $('nearRadiusLabel').textContent = fmtRadius(currentRadius());
@@ -390,6 +741,7 @@
       c.addTo(map);
     };
     asControl(document.querySelector('.near-locate-ctrl'), 'topleft');
+    asControl(document.querySelector('.near-radius-row'), 'bottomleft');
     asControl($('nearGwavLegend'), 'bottomleft');
   })();
 
@@ -421,7 +773,7 @@
       state.province = by('province'); state.amphoe = by('amphoe'); state.tambon = by('tambon');
     } catch (e) { state.boundsFailed = true; showLoadWarnings(); /* ไม่มีขอบเขต: ข้ามการตรวจนอกจังหวัด */ }
   }
-  Promise.all([loadSurface(), loadGround()]).then(() => {
+  dataReady = Promise.all([loadSurface(), loadGround()]).then(() => {
     if (state.origin) {
       const tf = state.tambon && NL.featureAt(state.origin, state.tambon);
       state.tambonName = tf ? stripTambon(tf.properties && tf.properties.name_th) : state.tambonName;
@@ -429,4 +781,5 @@
       render();
     }
   });
+  locate();
 })();

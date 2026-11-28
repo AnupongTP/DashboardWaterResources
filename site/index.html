@@ -2010,11 +2010,10 @@ const SCOPE_CONTEXT = !AUTHORITY_MODE ? null : Object.freeze(DISTRICT_MODE
 if (AUTHORITY_MODE) {
   window.__AUTHORITY_CONTEXT__ = SCOPE_CONTEXT;
   document.body.classList.add('dashboard-scoped-index');
-  // Header (prototype index_maeka.html): scope name in the Thai title, site title links back to the province page (D12).
+  // Header (prototype index_maeka.html): scope name in the Thai title, site title is plain text (no link to the province page — user request 27 Nov 2026).
   const areaLine = DISTRICT_MODE ? '' : ' ' + AUTHORITY_ROUTE.districts.map((name) => 'อำเภอ' + name).join(' ');
   const brandTitle = document.querySelector('.header-brand .eyebrow');
-  const brandLink = document.createElement('a');
-  brandLink.href = '/';
+  const brandLink = document.createElement('span');
   brandLink.id = 'brandHomeLink';
   brandLink.textContent = 'กว๊านกักเก็บ แดชบอร์ดศูนย์ข้อมูลแหล่งน้ำ ' + SCOPE_FULLNAME + areaLine + ' จังหวัดพะเยา';
   brandLink.style.cssText = 'color:inherit;text-decoration:none;';
@@ -4339,7 +4338,7 @@ window.__buildLegend=insightMapLegend;
   function renderNet(D){
     var sum=$('ix-net-sum'), mapEl=$('ixNetMap');
     var seg=D.map(function(r){ var a=(r.lat!=null&&r.lng!=null)?[+r.lat,+r.lng]:null, b=parseXY(r.endxy); return (a&&b&&r.distance>0)?{r:r,a:a,b:b,d:+r.distance,c:catOf(r)}:null; }).filter(Boolean);
-    if(!seg.length){ sum.innerHTML=empty('ไม่มีรายการแนวเส้น (ช่อง Distance/EndXY) ในข้อมูลที่แสดงอยู่'); if(window.__mapEmpty) window.__mapEmpty('ixNetStage', D.length?'ไม่มีแนวเส้นในข้อมูลที่แสดงอยู่ (ไม่มีช่อง Distance/EndXY)':'ไม่พบแหล่งน้ำตามคำค้น/ตัวกรองที่เลือก'); if(netLayer) netLayer.clearLayers(); return; }
+    if(!seg.length){ var box=mapEl&&mapEl.closest('.ix-net'); if(box) box.classList.add('ix-net--empty'); sum.innerHTML=empty(D.length?'ยังไม่มีข้อมูลแนวโครงข่ายส่งน้ำ (ห้วย คลอง รางส่งน้ำ) ที่สำรวจเป็นแนวเส้นในข้อมูลที่แสดงอยู่<br><small>แนวเส้นจะแสดงเมื่อแบบสำรวจกรอกระยะทาง (Distance) และพิกัดจุดสิ้นสุด (EndXY)</small>':'ไม่พบแหล่งน้ำตามคำค้น/ตัวกรองที่เลือก'); if(window.__mapEmpty) window.__mapEmpty('ixNetStage',''); if(netLayer) netLayer.clearLayers(); if(netPins) netPins.clearLayers(); return; }
     var tot=seg.reduce(function(s,x){return s+x.d;},0), byC=NET_CATS.map(function(){return {n:0,d:0};});
     seg.forEach(function(x){ byC[x.c].n++; byC[x.c].d+=x.d; });
     var bad=byC[0].d+byC[1].d+byC[2].d;
@@ -4349,7 +4348,7 @@ window.__buildLegend=insightMapLegend;
     h+='<div class="ix-sub">6 ช่วงที่ยาวที่สุด (คลิกเพื่อกรอง)</div>';
     top.forEach(function(x){ h+=row(x.r.name||'ไม่มีชื่อ','ต.'+(x.r.tambon||'-'),pct(x.d,top[0].d),NET_CATS[x.c].c,fmt1(x.d/1000)+' กม.','',{tambon:x.r.tambon,q:x.r.name||''}); });
     h+=how('คัดรายการที่ Distance มากกว่า 0 และมีจุดสิ้นสุด (EndXY) รวมระยะทาง (เมตร) ÷ 1,000 เป็นกิโลเมตร เส้นลากตรงจากจุดเริ่ม (พิกัดแหล่งน้ำ) ถึงจุดสิ้นสุด ไม่ใช่แนวโค้งจริงของลำน้ำ ระยะทางรวมใช้ค่า Distance ที่ผู้สำรวจกรอก');
-    sum.innerHTML=h; if(window.__mapEmpty) window.__mapEmpty('ixNetStage','');
+    sum.innerHTML=h; if(window.__mapEmpty) window.__mapEmpty('ixNetStage',''); var box2=mapEl&&mapEl.closest('.ix-net'); if(box2&&box2.classList.contains('ix-net--empty')){ box2.classList.remove('ix-net--empty'); if(netMap) setTimeout(function(){ netMap.invalidateSize(); },0); }
     if(typeof L==='undefined') return;
     if(!netMap){
       netMap=L.map(mapEl,{scrollWheelZoom:false}).setView([19.18,99.85],11);

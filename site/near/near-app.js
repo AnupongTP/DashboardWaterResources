@@ -122,9 +122,9 @@
       const photoBox = it.image
         ? `<div class="popup-img-wrap" style="margin:8px 0;border-radius:8px;overflow:hidden;background:#eef;height:130px;display:flex;align-items:center;justify-content:center;position:relative;"><img src="${esc(it.image)}" alt="${esc(it.name || 'แหล่งน้ำ')}" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:130px;object-fit:cover;display:block;border-radius:8px;" onerror="this.parentElement.style.display='none'"></div>`
         : '';
-      return `<div class="near-popup" style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${esc(it.name || 'ไม่ระบุชื่อ')}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${esc(typeIcon(it.type))} ${esc(it.type || '')} · ${esc(it.tambon || '')}${it.village ? ' · ' + esc(it.village) : ''}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${esc(authorityDisplay(raw))}</div>${damageBadge}${photoBox}<div style="font-size:12px;color:#333;line-height:1.8;margin-bottom:6px;"><div>📐 ${esc(w)}×${esc(l)}×${esc(d)} ม.</div><div>💧 ${esc(fmtPopupNum(it.volume))} ลบ.ม.</div><div>👤 ${esc(it.owner || (raw && raw.owner) || '-')}</div><div style="color:#999;font-size:11px;">📍 ${esc(latStr)}, ${esc(lngStr)}</div><div>📏 ห่าง ${esc(fmtDist(it.distance))}</div></div>${gmapLink}${appleLink}</div>`;
+      return `<div class="near-popup" style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${esc(it.name || 'ไม่ระบุชื่อ')}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${esc(typeIcon(it.type))} ${esc(it.type || '')} · ${esc(it.tambon || '')}${it.village ? ' · ' + esc(it.village) : ''}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${esc(authorityDisplay(raw))}</div>${damageBadge}${photoBox}<div style="font-size:12px;color:#333;line-height:1.8;margin-bottom:6px;"><div>📐 ${esc(w)}×${esc(l)}×${esc(d)} ม.</div><div>💧 ${esc(fmtPopupNum(it.volume))} ลบ.ม.</div><div>👤 ${esc(it.owner || (raw && raw.owner) || '-')}</div><div style="color:#999;font-size:11px;">📍 ${esc(latStr)}, ${esc(lngStr)}</div><div>📏 ห่างจากคุณ ${esc(fmtDist(it.distance))}</div></div>${gmapLink}${appleLink}</div>`;
     }
-    return `<div class="near-popup" style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">บ่อบาดาล ${esc(it.code || '')}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">🕳️ ${esc(it.type || '-')}${it.tambon ? ' · ' + esc(it.tambon) : ''}${it.village ? ' · ' + esc(it.village) : ''}</div><div style="font-size:12px;color:#333;line-height:1.8;margin:6px 0;"><div>📏 บ่อลึก ${esc(fmtNum(it.depthDrill, 'ม.'))}</div><div>💧 สูบน้ำได้ ${esc(fmtNum(it.yield, 'ลบ.ม./ชม.'))}</div><div>〰️ เจอน้ำที่ความลึก ${esc(fmtNum(it.staticLevel, 'ม.'))} (ตอนยังไม่สูบ)</div><div style="color:#999;font-size:11px;">📍 ${esc(latStr)}, ${esc(lngStr)}</div><div>📏 ห่าง ${esc(fmtDist(it.distance))}</div></div>${gmapLink}${appleLink}</div>`;
+    return `<div class="near-popup" style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">บ่อบาดาล ${esc(it.code || '')}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">🕳️ ${esc(it.type || '-')}${it.tambon ? ' · ' + esc(it.tambon) : ''}${it.village ? ' · ' + esc(it.village) : ''}</div><div style="font-size:12px;color:#333;line-height:1.8;margin:6px 0;"><div>📏 บ่อลึก ${esc(fmtNum(it.depthDrill, 'ม.'))}</div><div>💧 สูบน้ำได้ ${esc(fmtNum(it.yield, 'ลบ.ม./ชม.'))}</div><div>〰️ เจอน้ำที่ความลึก ${esc(fmtNum(it.staticLevel, 'ม.'))} (ตอนยังไม่สูบ)</div><div style="color:#999;font-size:11px;">📍 ${esc(latStr)}, ${esc(lngStr)}</div><div>📏 ห่างจากคุณ ${esc(fmtDist(it.distance))}</div></div>${gmapLink}${appleLink}</div>`;
   }
 
   // ---------- render ----------
@@ -220,7 +220,7 @@
     if (wellCount > 0) {
       rows.push(`<span class="legend-item"><span class="legend-dot" style="background:#d9480f;"></span><span>บ่อบาดาล (กรมทรัพยากรน้ำบาดาล) — ${esc(wellCount.toLocaleString('th-TH'))} (${pct(wellCount)}%)</span></span>`);
     }
-    box.innerHTML = `<div class="legend-head">ประเภทแหล่งน้ำ (สีของจุด)</div>${rows.join('')}`;
+    box.innerHTML = `<div class="legend-head">ประเภทแหล่งน้ำรอบตัวคุณ</div>${rows.join('')}`;
     box.hidden = false;
   }
 
@@ -341,7 +341,7 @@
   }
 
   // ---------- events ----------
-  $('nearLocateBtn').addEventListener('click', locate);
+  $('nearLocateBtn').addEventListener('click', (e) => { e.preventDefault(); locate(); });
   map.on('click', (e) => { geoRequest++; setOrigin(e.latlng.lat, e.latlng.lng, false); });
   ['nearRadius', 'nearToggleSurface', 'nearToggleWells', 'nearToggleUsable'].forEach((id) => $(id).addEventListener('input', () => {
     $('nearRadiusLabel').textContent = fmtRadius(currentRadius());
@@ -379,6 +379,18 @@
       return div;
     };
     ctrl.addTo(map);
+  })();
+
+  // ปุ่ม 📍 ใช้ตำแหน่งของฉัน (ใต้ปุ่มเต็มจอ) และคำอธิบายสี GWAV (มุมซ้ายล่าง) เป็น control ในแผนที่
+  (function mapControls() {
+    const asControl = (el, position) => {
+      if (!el) return;
+      const c = L.control({ position });
+      c.onAdd = () => { L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el); return el; };
+      c.addTo(map);
+    };
+    asControl(document.querySelector('.near-locate-ctrl'), 'topleft');
+    asControl($('nearGwavLegend'), 'bottomleft');
   })();
 
   $('nearLayerGwav').addEventListener('change', syncGwav);

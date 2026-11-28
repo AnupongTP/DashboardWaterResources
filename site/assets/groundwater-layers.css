@@ -25,3 +25,10 @@
 /* คำอธิบายสี GWAV แบบกล่องเล็กมุมซ้ายล่างของแผนที่ */
 .gw-gwav-legend.gw-gwav-legend--map{margin:0 0 8px 8px;padding:6px 8px;max-width:210px;background:rgba(255,255,255,.94);border:1px solid #e4e0fb;border-radius:10px;box-shadow:0 4px 12px rgba(28,27,75,.18);font-family:'Sarabun',sans-serif;font-size:10.5px;line-height:1.45;}
 .gw-gwav-legend--map .gwav-title{font-size:11px;}
+/* คำอธิบายสี GWAV แบบอ่านง่าย (ชุดเดียวกับ /near/) */
+.gw-gwav-legend .gwl-title{font-weight:800;font-size:11.5px;margin-bottom:3px}
+.gw-gwav-legend .gwl-row{display:flex;align-items:center;gap:6px;margin:2px 0}
+.gw-gwav-legend .gwl-ramp{display:inline-flex;flex:none}
+.gw-gwav-legend .gwl-ramp i{display:block;width:9px;height:11px}
+.gw-gwav-legend .gwl-ramp i:first-child{border-radius:3px 0 0 3px}.gw-gwav-legend .gwl-ramp i:last-child{border-radius:0 3px 3px 0}
+.gw-gwav-legend .gwl-note{margin-top:3px;font-size:10.5px;color:#6b6893}

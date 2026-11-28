@@ -2,8 +2,8 @@
 (function (global) {
   'use strict';
 
-  const RADIUS_STEPS = Object.freeze([500, 1000, 2000, 5000, 10000, 20000]);
-  const DEFAULT_RADIUS = 2000;
+  const RADIUS_STEPS = Object.freeze([500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]);
+  const DEFAULT_RADIUS = 500;
   const NEARBY_WELL_RADIUS = 5000;
   const MIN_NEARBY_WELLS = 3;
   const OK_TAG = 'ใช้งานได้';

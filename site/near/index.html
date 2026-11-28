@@ -33,17 +33,18 @@
       <span class="sec-sub">เลือกตำแหน่งและรัศมี แล้วดูแหล่งน้ำกับข้อมูลน้ำบาดาลใกล้เคียง</span>
     </div>
     <div class="near-controls">
-      <button type="button" id="nearLocateBtn" class="near-btn">📍 ใช้ตำแหน่งของฉัน</button>
-      <span class="near-hint">หรือแตะบนแผนที่เพื่อเลือกตำแหน่ง</span>
+      <span class="near-hint">กดปุ่ม 📍 บนแผนที่เพื่อใช้ตำแหน่งของคุณ หรือแตะบนแผนที่เพื่อเลือกตำแหน่ง</span>
     </div>
     <div class="near-radius-row">
-      <label for="nearRadius">รัศมี <strong id="nearRadiusLabel">2 กม.</strong></label>
-      <input id="nearRadius" type="range" min="0" max="5" step="1" value="2">
+      <label for="nearRadius">รัศมี <strong id="nearRadiusLabel">500 ม.</strong></label>
+      <input id="nearRadius" type="range" min="0" max="9" step="1" value="0">
     </div>
 
     <!-- แผนที่ + ปุ่ม "ชั้นข้อมูล" มุมขวาบน แบบเดียวกับแผนที่หลัก (.map-stage / .map-layer-control) -->
     <div class="map-stage" id="nearMapStage">
       <div id="nearMap" class="near-map"></div>
+      <!-- ปุ่มใช้ตำแหน่ง: near-app.js ย้ายเข้าแผนที่เป็นปุ่มใต้ปุ่มเต็มจอ -->
+      <div class="leaflet-bar near-locate-ctrl"><a href="#" id="nearLocateBtn" role="button" title="ใช้ตำแหน่งของฉัน" aria-label="ใช้ตำแหน่งของฉัน">📍</a></div>
       <div class="map-layer-control">
         <button class="mlc-toggle" id="nearLayerToggle" type="button" aria-expanded="false" aria-controls="nearLayerPanel">🗂️ ชั้นข้อมูล <span id="nearLayerArrow">▾</span></button>
         <div class="mlc-panel" id="nearLayerPanel">
@@ -65,13 +66,7 @@
       <span class="lg"><i class="dot dot-origin"></i> ตำแหน่งที่เลือก</span>
     </div>
     <div id="nearTypeLegend" class="map-legend near-type-legend" hidden></div>
-    <div class="gwav-legend" id="nearGwavLegend">
-      <div class="gwav-title">ศักยภาพน้ำบาดาล (GWAV): ความเค็ม (ตัวอักษร) × ปริมาณน้ำ (1–4)</div>
-      <div class="gwav-row"><i class="sw sw-b"></i> B น้ำจืด (&lt;500 มก./ล.)</div>
-      <div class="gwav-row"><i class="sw sw-g"></i> G น้ำกร่อย (500-1,500 มก./ล.)</div>
-      <div class="gwav-row"><i class="sw sw-r"></i> R น้ำเค็ม (&gt;1,500 มก./ล.)</div>
-      <div class="gwav-row">ปริมาณน้ำ 1 = &lt;2 · 2 = 2–10 · 3 = 10–20 · 4 = &gt;20 ลบ.ม./ชม. (สีเข้มขึ้นตามปริมาณ)</div>
-    </div>
+    <div class="gwav-legend" id="nearGwavLegend"><div class="gwl-title">ศักยภาพน้ำบาดาล (GWAV)</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bfdbfe"></i><i style="background:#60a5fa"></i><i style="background:#2563eb"></i><i style="background:#1e3a8a"></i></span>น้ำจืด</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bbf7d0"></i><i style="background:#4ade80"></i><i style="background:#16a34a"></i><i style="background:#14532d"></i></span>น้ำกร่อย</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#fecaca"></i><i style="background:#f87171"></i><i style="background:#dc2626"></i><i style="background:#7f1d1d"></i></span>น้ำเค็ม</div><div class="gwl-note">สีอ่อน → เข้ม = สูบน้ำได้น้อย → มาก<br>(ต่ำกว่า 2 ถึงมากกว่า 20 ลบ.ม./ชม.)</div></div>
   </section>
 
   <section class="near-card near-info-col">

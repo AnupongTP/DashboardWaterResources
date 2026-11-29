@@ -3,7 +3,7 @@ import { lookupCode } from './line-codes.mjs';
 
 // deps = {verify(idToken)->userId|null, registrations, codes()->Map}
 
-export const GENERAL_NAME = 'ภาพรวมจังหวัดพะเยา';
+export const GENERAL_NAME = 'ผู้ใช้งานทั่วไป';
 const GENERAL_URL = DASHBOARD_ORIGIN + '/';
 
 function reply(body, status = 200, extra = {}) {

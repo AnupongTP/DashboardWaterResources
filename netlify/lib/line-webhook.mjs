@@ -42,7 +42,7 @@ export function verifySignature(rawBody, signature, secret) {
 export function buildDashboardMessage(record, { perArea } = {}) {
   const area = record?.mode === 'staff' ? findArea(record.type, record.slug) : null;
   const areaName = area ? area.name : 'ภาพรวมจังหวัดพะเยา';
-  const wsUrl = perArea && area ? `${WS_ORIGIN}/${area.type}/${area.slug}/` : `${WS_ORIGIN}/`;
+  const wsUrl = perArea && area && area.type !== 'province' ? `${WS_ORIGIN}/${area.type}/${area.slug}/` : `${WS_ORIGIN}/`;
   let text = `เลือกแดชบอร์ด (พื้นที่: ${areaName})\nกดเลือกที่ปุ่มด้านล่าง`;
   if (record === null || record === undefined) {
     text += '\nตั้งค่าพื้นที่ได้ที่ปุ่ม "ตั้งค่าพื้นที่" ในเมนู';

@@ -22,7 +22,7 @@ export function parseAreaCodes(json) {
   for (const [code, target] of Object.entries(raw)) {
     const key = normalizeCode(code);
     if (!key) throw invalid('empty code');
-    const match = /^(district|authority):([a-z0-9-]+)$/.exec(String(target));
+    const match = /^(district|authority|province):([a-z0-9-]+)$/.exec(String(target));
     const area = match && findArea(match[1], match[2]);
     if (!area) throw invalid(`unknown area for ${code}`);
     if (map.has(key)) throw invalid(`duplicate code ${code}`);

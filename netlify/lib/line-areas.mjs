@@ -47,12 +47,16 @@ export const LINE_AREAS = Object.freeze([
   ...AUTHORITIES.map(([name, slug]) => Object.freeze({ type: 'authority', slug, name }))
 ]);
 
-const byKey = new Map(LINE_AREAS.map((area) => [area.type + ':' + area.slug, area]));
+// ภาพรวมจังหวัด (รหัส ADMN) — แยกจาก 33 พื้นที่ เพราะ LINE_AREAS ต้องตรงกับ route modules ของเว็บ
+export const PROVINCE_AREA = Object.freeze({ type: 'province', slug: 'phayao', name: 'ภาพรวมจังหวัดพะเยา' });
+
+const byKey = new Map([...LINE_AREAS, PROVINCE_AREA].map((area) => [area.type + ':' + area.slug, area]));
 
 export function findArea(type, slug) {
   return byKey.get(String(type) + ':' + String(slug)) || null;
 }
 
 export function areaUrl(area) {
+  if (area.type === 'province') return `${DASHBOARD_ORIGIN}/`;
   return `${DASHBOARD_ORIGIN}/${area.type}/${area.slug}/`;
 }

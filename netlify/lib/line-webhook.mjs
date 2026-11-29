@@ -68,6 +68,25 @@ export function buildAdminMessage() {
   };
 }
 
+export const CHOOSE_GENERAL = 'action=choose-general';
+export const CHOOSE_GENERAL_FAIL_TEXT = 'ตั้งค่าไม่สำเร็จ กรุณากด "ผู้ใช้ทั่วไป" อีกครั้ง';
+
+// ปุ่ม "ผู้ใช้ทั่วไป" ในเมนูแรก: เจ้าหน้าที่เดิมไม่ถูกเขียนทับ (แค่ผูกเมนูเจ้าหน้าที่คืน) — คืน true เมื่อผูกเมนูสำเร็จ
+async function chooseGeneral(deps, userId) {
+  const linker = deps.menuLinker;
+  const link = async (kind) => (linker ? (await linker.link(userId, kind)) === true : false);
+  try {
+    if (!deps.registrations) throw new Error('registrations unavailable');
+    const record = await deps.registrations.get(userId);
+    if (record && record.mode === 'staff') return await link('staff');
+    await deps.registrations.set(userId, { mode: 'general' });
+  } catch (error) {
+    console.error('line-webhook choose-general storage error:', error && error.message ? error.message : 'storage_error');
+    return false;
+  }
+  return link('general');
+}
+
 export function createWebhookHandler(deps = {}) {
   return async (request) => {
     if (request.method !== 'POST') {
@@ -104,13 +123,17 @@ export function createWebhookHandler(deps = {}) {
     for (const ev of events) {
       if (!ev || ev.type !== 'postback') continue;
       const data = ev.postback && ev.postback.data;
-      if (data !== 'action=dashboard' && data !== 'action=admin') continue;
+      if (data !== 'action=dashboard' && data !== 'action=admin' && data !== CHOOSE_GENERAL) continue;
       const replyToken = ev.replyToken;
       const userId = ev.source && ev.source.userId;
       if (typeof replyToken !== 'string' || !replyToken || typeof userId !== 'string' || !userId) continue;
 
       let message;
-      if (data === 'action=dashboard') {
+      if (data === CHOOSE_GENERAL) {
+        // สำเร็จ = เปลี่ยนเมนูอย่างเดียว ไม่ตอบข้อความ; ไม่สำเร็จ = ตอบให้กดใหม่
+        if (await chooseGeneral(deps, userId)) continue;
+        message = { type: 'text', text: CHOOSE_GENERAL_FAIL_TEXT };
+      } else if (data === 'action=dashboard') {
         let record = null;
         try {
           record = deps.registrations ? await deps.registrations.get(userId) : null;

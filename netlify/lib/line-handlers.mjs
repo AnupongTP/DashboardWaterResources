@@ -67,7 +67,7 @@ export function createRegisterHandler(deps) {
       } catch (error) {
         return storageFailed(error);
       }
-      return reply({ ok: true, mode: 'general', name: GENERAL_NAME, url: GENERAL_URL });
+      return reply({ ok: true, mode: 'general', name: GENERAL_NAME, url: GENERAL_URL, ...(await linkMenu(deps, userId, 'general')) });
     }
 
     let codes;
@@ -85,6 +85,13 @@ export function createRegisterHandler(deps) {
     } catch (error) {
       return storageFailed(error);
     }
-    return reply({ ok: true, mode: 'staff', name: hit.area.name, url: areaUrl(hit.area) });
+    return reply({ ok: true, mode: 'staff', name: hit.area.name, url: areaUrl(hit.area), ...(await linkMenu(deps, userId, 'staff')) });
   };
+}
+
+// ผูกริชเมนูตามประเภท — ไม่ทำให้การลงทะเบียนล้ม; null (ยังไม่มีเมนู/ไม่มี linker) = ไม่ใส่ menuLinked
+async function linkMenu(deps, userId, kind) {
+  if (!deps.menuLinker) return {};
+  const result = await deps.menuLinker.link(userId, kind);
+  return result === null ? {} : { menuLinked: result === true };
 }

@@ -1,11 +1,16 @@
 import crypto from 'node:crypto';
-import { findArea } from './line-areas.mjs';
+import { findArea, DASHBOARD_ORIGIN } from './line-areas.mjs';
 
 export const WATER_LIFF  = 'https://liff.line.me/2011020414-b0taNEeB';
 export const WATER_ADMIN = 'https://liff.line.me/2011020414-MGeiCo8P';
 export const WS_ORIGIN   = 'https://dashboard-village-watersupply.netlify.app';
 export const WS_ADMIN    = WS_ORIGIN + '/technician/';
 export const REPLY_URL   = 'https://api.line.me/v2/bot/message/reply';
+// ไอคอนปุ่ม Quick Reply (site/line/icons/) — แหล่งน้ำ = หยดน้ำ, ประปา = ก๊อกน้ำ
+export const ICON_WATER  = DASHBOARD_ORIGIN + '/line/icons/qr-water.png';
+export const ICON_SUPPLY = DASHBOARD_ORIGIN + '/line/icons/qr-supply.png';
+export const ICON_WATER_ADMIN  = DASHBOARD_ORIGIN + '/line/icons/qr-water-admin.png';
+export const ICON_SUPPLY_ADMIN = DASHBOARD_ORIGIN + '/line/icons/qr-supply-admin.png';
 
 function jsonReply(body, status = 200, extra = {}) {
   return new Response(JSON.stringify(body), {
@@ -16,8 +21,9 @@ function jsonReply(body, status = 200, extra = {}) {
 
 function quickReplyItems(pairs) {
   return {
-    items: pairs.map(([label, uri]) => ({
+    items: pairs.map(([label, uri, imageUrl]) => ({
       type: 'action',
+      imageUrl,
       action: { type: 'uri', label, uri }
     }))
   };
@@ -51,8 +57,8 @@ export function buildDashboardMessage(record, { perArea } = {}) {
     type: 'text',
     text,
     quickReply: quickReplyItems([
-      ['แดชบอร์ดแหล่งน้ำ', WATER_LIFF],
-      ['แดชบอร์ดประปา', wsUrl]
+      ['แดชบอร์ดแหล่งน้ำ', WATER_LIFF, ICON_WATER],
+      ['แดชบอร์ดประปา', wsUrl, ICON_SUPPLY]
     ])
   };
 }
@@ -62,8 +68,8 @@ export function buildAdminMessage() {
     type: 'text',
     text: 'เลือกระบบที่ต้องการดูแล\nกดเลือกที่ปุ่มด้านล่าง',
     quickReply: quickReplyItems([
-      ['ดูแลระบบแหล่งน้ำ', WATER_ADMIN],
-      ['ดูแลระบบประปา', WS_ADMIN]
+      ['ดูแลระบบแหล่งน้ำ', WATER_ADMIN, ICON_WATER_ADMIN],
+      ['ดูแลระบบประปา', WS_ADMIN, ICON_SUPPLY_ADMIN]
     ])
   };
 }

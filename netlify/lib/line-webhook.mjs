@@ -77,14 +77,15 @@ export function buildAdminMessage() {
 export const CHOOSE_GENERAL = 'action=choose-general';
 export const CHOOSE_GENERAL_FAIL_TEXT = 'ตั้งค่าไม่สำเร็จ กรุณากด "ผู้ใช้ทั่วไป" อีกครั้ง';
 
-// ปุ่ม "ผู้ใช้ทั่วไป" ในเมนูแรก: เจ้าหน้าที่เดิมไม่ถูกเขียนทับ (แค่ผูกเมนูเจ้าหน้าที่คืน) — คืน true เมื่อผูกเมนูสำเร็จ
+export const BACK_TO_ENTRY = 'action=back-to-entry';
+export const BACK_TO_ENTRY_FAIL_TEXT = 'กลับสู่เมนูหลักไม่สำเร็จ กรุณากดอีกครั้ง';
+
+// ปุ่ม "ผู้ใช้ทั่วไป" ในเมนูแรก: บันทึกเป็นผู้ใช้ทั่วไป (รวมเจ้าหน้าที่เดิมที่กดกลับสู่เมนูหลักแล้วเลือกใหม่) — คืน true เมื่อผูกเมนูสำเร็จ
 async function chooseGeneral(deps, userId) {
   const linker = deps.menuLinker;
   const link = async (kind) => (linker ? (await linker.link(userId, kind)) === true : false);
   try {
     if (!deps.registrations) throw new Error('registrations unavailable');
-    const record = await deps.registrations.get(userId);
-    if (record && record.mode === 'staff') return await link('staff');
     await deps.registrations.set(userId, { mode: 'general' });
   } catch (error) {
     console.error('line-webhook choose-general storage error:', error && error.message ? error.message : 'storage_error');
@@ -129,13 +130,20 @@ export function createWebhookHandler(deps = {}) {
     for (const ev of events) {
       if (!ev || ev.type !== 'postback') continue;
       const data = ev.postback && ev.postback.data;
-      if (data !== 'action=dashboard' && data !== 'action=admin' && data !== CHOOSE_GENERAL) continue;
+      if (data !== 'action=dashboard' && data !== 'action=admin' && data !== CHOOSE_GENERAL && data !== BACK_TO_ENTRY) continue;
       const replyToken = ev.replyToken;
       const userId = ev.source && ev.source.userId;
       if (typeof replyToken !== 'string' || !replyToken || typeof userId !== 'string' || !userId) continue;
 
       let message;
-      if (data === CHOOSE_GENERAL) {
+      if (data === BACK_TO_ENTRY) {
+        // ถอดเมนูรายคน → LINE แสดงเมนูแรก (ลงทะเบียน); ทะเบียนเดิมคงไว้จนกว่าจะเลือกใหม่
+        const unlinked = deps.menuLinker && typeof deps.menuLinker.unlink === 'function'
+          ? (await deps.menuLinker.unlink(userId)) === true
+          : false;
+        if (unlinked) continue;
+        message = { type: 'text', text: BACK_TO_ENTRY_FAIL_TEXT };
+      } else if (data === CHOOSE_GENERAL) {
         // สำเร็จ = เปลี่ยนเมนูอย่างเดียว ไม่ตอบข้อความ; ไม่สำเร็จ = ตอบให้กดใหม่
         if (await chooseGeneral(deps, userId)) continue;
         message = { type: 'text', text: CHOOSE_GENERAL_FAIL_TEXT };

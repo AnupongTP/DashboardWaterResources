@@ -36,6 +36,27 @@ export function createMenuLinker({ accessToken, fetchImpl = fetch, timeoutMs = 4
     request(`${API}/user/${encodeURIComponent(userId)}/richmenu/${encodeURIComponent(richMenuId)}`, 'POST');
 
   return {
+    // ถอดเมนูรายคน → ผู้ใช้เห็นเมนู default (เมนูแรก); true = LINE ตอบ 2xx
+    async unlink(userId) {
+      if (typeof userId !== 'string' || !userId) return false;
+      if (!token) {
+        if (!warnedNoToken) {
+          console.error('line-richmenu missing env: LINE_CHANNEL_ACCESS_TOKEN');
+          warnedNoToken = true;
+        }
+        return false;
+      }
+      try {
+        const res = await request(`${API}/user/${encodeURIComponent(userId)}/richmenu`, 'DELETE');
+        if (res.ok) return true;
+        console.error('line-richmenu unlink failed:', shortId(userId), 'status', res.status);
+        return false;
+      } catch (error) {
+        console.error('line-richmenu unlink error:', shortId(userId), error && error.name ? error.name : 'error');
+        return false;
+      }
+    },
+
     async link(userId, kind) {
       if (!Object.prototype.hasOwnProperty.call(RICHMENU_ALIASES, kind) || typeof userId !== 'string' || !userId) return false;
       if (!token) {

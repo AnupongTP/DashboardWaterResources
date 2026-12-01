@@ -255,25 +255,32 @@
     }
 
     function popupHtml(key, r) {
-      const dest = encodeURIComponent(r.lat + ',' + r.lng);
-      const val = (v) => (v == null || v === '' ? '-' : esc(v));
-      const latTxt = Number.isFinite(r.lat) ? r.lat.toFixed(5) : r.lat;
-      const lngTxt = Number.isFinite(r.lng) ? r.lng.toFixed(5) : r.lng;
-      const nav = '<a class="popup-nav-btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + dest + '">นำทางด้วย Google Maps</a>';
+      const latTxt = Number.isFinite(r.lat) ? r.lat.toFixed(5) : String(r.lat == null ? '' : r.lat);
+      const lngTxt = Number.isFinite(r.lng) ? r.lng.toFixed(5) : String(r.lng == null ? '' : r.lng);
+      const title = key === 'dams'
+        ? (r.village ? 'ฝายชะลอน้ำ บ้าน' + r.village : 'ฝายชะลอน้ำ')
+        : (r.moo ? 'บ่อจิ๋ว หมู่ที่ ' + r.moo : 'บ่อจิ๋ว');
+      const subParts = [key === 'dams' ? '🚧 ฝายชะลอน้ำ' : '⛲ บ่อจิ๋ว (สระน้ำในไร่นา)'];
+      if (r.tambon) subParts.push('ต.' + esc(r.tambon));
+      if (r.amphoe) subParts.push('อ.' + esc(r.amphoe));
+      const rows = [];
+      if (r.year != null && r.year !== '') rows.push('<div>📅 ปี พ.ศ. ' + esc(r.year) + '</div>');
       if (key === 'dams') {
-        return '<div class="ldd-popup"><b>ฝายชะลอน้ำ</b><br>'
-          + '<b>ปี พ.ศ.:</b> ' + val(r.year) + '<br>'
-          + '<b>โครงการ:</b> ' + val(r.project) + '<br>'
-          + '<b>บ้าน:</b> ' + val(r.village) + ' ม.' + val(r.moo) + '<br>'
-          + '<b>ที่ตั้ง:</b> ต.' + val(r.tambon) + ' อ.' + val(r.amphoe) + '<br>'
-          + '<b>พิกัด:</b> ' + val(latTxt) + ', ' + val(lngTxt) + '<br>'
-          + nav + '</div>';
+        if (r.project) rows.push('<div>📋 ' + esc(r.project) + '</div>');
+        const vm = [r.village ? 'บ้าน' + esc(r.village) : '', r.moo ? 'หมู่ที่ ' + esc(r.moo) : ''].filter(Boolean).join(' ');
+        if (vm) rows.push('<div>🏠 ' + vm + '</div>');
+      } else if (r.moo) {
+        rows.push('<div>🏠 หมู่ที่ ' + esc(r.moo) + '</div>');
       }
-      return '<div class="ldd-popup"><b>บ่อจิ๋ว (สระน้ำในไร่นา)</b><br>'
-        + '<b>ปี พ.ศ.:</b> ' + val(r.year) + '<br>'
-        + '<b>ที่ตั้ง:</b> ม.' + val(r.moo) + ' ต.' + val(r.tambon) + ' อ.' + val(r.amphoe) + '<br>'
-        + '<b>พิกัด:</b> ' + val(latTxt) + ', ' + val(lngTxt) + '<br>'
-        + nav
+      rows.push('<div class="ldd-pp-coord">📍 ' + esc(latTxt) + ', ' + esc(lngTxt) + '</div>');
+      const gmapUrl = 'https://www.google.com/maps?q=' + latTxt + ',' + lngTxt + '&z=17';
+      const appleUrl = 'https://maps.apple.com/?ll=' + latTxt + ',' + lngTxt + '&q=' + encodeURIComponent(title);
+      return '<div class="ldd-popup ldd-pp">'
+        + '<b class="ldd-pp-title">' + esc(title) + '</b>'
+        + '<div class="ldd-pp-sub">' + subParts.join(' · ') + '</div>'
+        + '<div class="ldd-pp-rows">' + rows.join('') + '</div>'
+        + '<a class="popup-nav-btn" target="_blank" rel="noopener" href="' + gmapUrl + '">🗺️ นำทางด้วย Google Maps</a>'
+        + '<a class="ldd-pp-apple" target="_blank" rel="noopener" href="' + appleUrl + '">🍎 Apple Maps</a>'
         + '<div class="ldd-popup-src">ที่มา: กรมพัฒนาที่ดิน</div></div>';
     }
 
@@ -319,21 +326,38 @@
       return { color: info.color, weight: 1.5, opacity: 0.95, fillColor: info.color, fillOpacity: 0.35 };
     }
 
-    function caPopupHtml(f) {
+    function caPopupHtml(f, lyr) {
       const pr = (f && f.properties) || {};
       const info = (pr.g && CA_MAP[pr.g]) || CA_DEFAULT;
-      const parts = ['<b>' + esc(info.label) + '</b>'];
-      if (pr.p) parts.push('<b>โครงการ:</b> ' + esc(pr.p));
-      if (pr.s) parts.push('<b>พื้นที่:</b> ' + esc(pr.s));
-      if (pr.w) parts.push('<b>ลักษณะงาน:</b> ' + esc(pr.w));
-      if (pr.y != null && pr.y !== '') parts.push('<b>ปี พ.ศ.:</b> ' + esc(pr.y));
+      const title = info.label;
       const loc = [];
       if (pr.v) loc.push('บ้าน' + esc(pr.v));
       if (pr.tb) loc.push('ต.' + esc(pr.tb));
       if (pr.a) loc.push('อ.' + esc(pr.a));
-      if (loc.length) parts.push('<b>ที่ตั้ง:</b> ' + loc.join(' '));
-      if (pr.r != null && pr.r !== '') parts.push('<b>ขนาด:</b> ' + esc(pr.r) + ' ไร่');
-      return '<div class="ldd-popup">' + parts.join('<br>') + '<div class="ldd-popup-src">ที่มา: กรมพัฒนาที่ดิน</div></div>';
+      const subHtml = loc.length ? '<div class="ldd-pp-sub">🗂️ ' + loc.join(' · ') + '</div>' : '';
+      const rows = [];
+      if (pr.p) rows.push('<div>📋 ' + esc(pr.p) + '</div>');
+      if (pr.s) rows.push('<div>📌 พื้นที่: ' + esc(pr.s) + '</div>');
+      if (pr.w) rows.push('<div>🛠️ ลักษณะงาน: ' + esc(pr.w) + '</div>');
+      if (pr.y != null && pr.y !== '') rows.push('<div>📅 ปี พ.ศ. ' + esc(pr.y) + '</div>');
+      if (pr.r != null && pr.r !== '') rows.push('<div>📐 ' + esc(pr.r) + ' ไร่</div>');
+      const center = lyr && typeof lyr.getBounds === 'function' ? lyr.getBounds().getCenter() : null;
+      let navHtml = '';
+      if (center && Number.isFinite(center.lat) && Number.isFinite(center.lng)) {
+        const latTxt = center.lat.toFixed(5);
+        const lngTxt = center.lng.toFixed(5);
+        rows.push('<div class="ldd-pp-coord">📍 ' + latTxt + ', ' + lngTxt + '</div>');
+        const gmapUrl = 'https://www.google.com/maps?q=' + latTxt + ',' + lngTxt + '&z=17';
+        const appleUrl = 'https://maps.apple.com/?ll=' + latTxt + ',' + lngTxt + '&q=' + encodeURIComponent(title);
+        navHtml = '<a class="popup-nav-btn" target="_blank" rel="noopener" href="' + gmapUrl + '">🗺️ นำทางด้วย Google Maps</a>'
+          + '<a class="ldd-pp-apple" target="_blank" rel="noopener" href="' + appleUrl + '">🍎 Apple Maps</a>';
+      }
+      return '<div class="ldd-popup ldd-pp">'
+        + '<b class="ldd-pp-title">' + esc(title) + '</b>'
+        + subHtml
+        + '<div class="ldd-pp-rows">' + rows.join('') + '</div>'
+        + navHtml
+        + '<div class="ldd-popup-src">ที่มา: กรมพัฒนาที่ดิน</div></div>';
     }
 
     function makeConservationLayer(data) {
@@ -344,7 +368,7 @@
         filter: (f) => caSelected.has(f && f.properties && f.properties.g),
         style: caStyle,
         onEachFeature: (f, lyr) => {
-          lyr.bindPopup(caPopupHtml(f), { className: 'ldd-ca-popup-wrap', maxWidth: 280 });
+          global.WaterMapPopup.bind(lyr, map, () => caPopupHtml(f, lyr), { maxWidth: 275, minWidth: 255 });
         }
       }, clipOpts));
     }
@@ -370,7 +394,7 @@
         const m = L.marker([r.lat, r.lng], {
           icon: L.divIcon({ className: '', html: pinHtml, iconSize: [12, 12], iconAnchor: [6, 6] })
         });
-        global.WaterMapPopup.bind(m, map, () => popupHtml(key, r), { maxWidth: 280 });
+        global.WaterMapPopup.bind(m, map, () => popupHtml(key, r), { maxWidth: 275, minWidth: 255 });
         return m;
       });
       counts[key] = markers.length;

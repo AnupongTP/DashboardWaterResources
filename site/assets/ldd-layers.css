@@ -1,8 +1,9 @@
 /* Land Development Department (LDD) optional map layers */
-.ldd-dot-dam,.ldd-dot-pond,.ldd-dot-wb{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;}
+.ldd-dot-dam,.ldd-dot-pond,.ldd-dot-wb,.ldd-dot-ca{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;}
 .ldd-dot-dam{background:#65a30d;}
 .ldd-dot-pond{background:#db2777;}
 .ldd-dot-wb{background:#0369a1;}
+.ldd-dot-ca{background:#16a34a;}
 .ldd-pin-dam,.ldd-pin-pond{width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);}
 .ldd-pin-dam{background:#65a30d;}
 .ldd-pin-pond{background:#db2777;}

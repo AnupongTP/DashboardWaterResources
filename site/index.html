@@ -1546,8 +1546,18 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               <label class="mlc-opt"><input type="checkbox" id="lddLayerDams"><span class="mlc-dot ldd-dot-dam"></span>ฝายชะลอน้ำ</label>
               <label class="mlc-opt"><input type="checkbox" id="lddLayerPonds"><span class="mlc-dot ldd-dot-pond"></span>บ่อจิ๋ว</label>
               <label class="mlc-opt"><input type="checkbox" id="lddLayerWaterBodies"><span class="mlc-dot ldd-dot-wb"></span>พื้นที่แหล่งน้ำ</label>
+              <div class="mlc-sub" id="lddWbSub" hidden>
+                <div class="mlc-mini-actions"><button type="button" id="lddWbAll">เลือกทั้งหมด</button><button type="button" id="lddWbNone">ยกเลิกทั้งหมด</button></div>
+                <div class="mlc-mini-list" id="lddWbTypeList"></div>
+              </div>
+              <label class="mlc-opt"><input type="checkbox" id="lddLayerConservation"><span class="mlc-dot ldd-dot-ca"></span>พื้นที่โครงการ ปี 50–69</label>
+              <div class="mlc-sub" id="lddCaSub" hidden>
+                <div class="mlc-mini-actions"><button type="button" id="lddCaAll">เลือกทั้งหมด</button><button type="button" id="lddCaNone">ยกเลิกทั้งหมด</button></div>
+                <div class="mlc-mini-list" id="lddCaGroupList"></div>
+              </div>
               <div id="lddLayerNote" class="gw-layer-note"></div>
               <div id="lddWbLegend" class="ldd-wb-legend" hidden></div>
+              <div id="lddCaLegend" class="ldd-wb-legend ldd-ca-legend" hidden></div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ตำบลที่แสดงบนแผนที่</div>
               <div class="mlc-mini-actions">

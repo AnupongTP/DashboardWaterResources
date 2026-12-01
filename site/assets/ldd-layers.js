@@ -3,6 +3,7 @@
   'use strict';
   const BOUNDS_URL = '/data/groundwater/boundaries.geojson';
   const WB_URL = '/data/ldd/water-bodies.geojson';
+  const CA_URL = '/data/ldd/conservation-areas.geojson';
   const ERR_TEXT = 'โหลดข้อมูลกรมพัฒนาที่ดินไม่สำเร็จ';
   const PARTIAL_TEXT = 'ขอบเขตแสดงระดับตำบล (อปท. นี้ดูแลบางหมู่)';
   const WB_TYPES = [
@@ -19,6 +20,17 @@
   const WB_MAP = Object.create(null);
   WB_TYPES.forEach((it) => { WB_MAP[it.code] = it; });
   const WB_DEFAULT = { label: 'พื้นที่แหล่งน้ำ', color: '#0369a1' };
+  const CA_GROUPS = [
+    { code: 'flood', label: 'ฟื้นฟูพื้นที่หลังน้ำท่วม', color: '#a3e635' },
+    { code: 'agrimap', label: 'Agri-Map (แผนที่เกษตร)', color: '#eab308' },
+    { code: 'royal', label: 'โครงการพระราชดำริ', color: '#9333ea' },
+    { code: 'conserve', label: 'จัดระบบอนุรักษ์ดินและน้ำ', color: '#16a34a' },
+    { code: 'highland', label: 'พัฒนาที่ดินชุมชนบนพื้นที่สูง', color: '#92400e' },
+    { code: 'other', label: 'โครงการอื่น ๆ', color: '#64748b' }
+  ];
+  const CA_MAP = Object.create(null);
+  CA_GROUPS.forEach((it) => { CA_MAP[it.code] = it; });
+  const CA_DEFAULT = { label: 'โครงการอื่น ๆ', color: '#64748b' };
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const $ = (id) => document.getElementById(id);
 
@@ -39,13 +51,14 @@
     });
   }
 
-  function buildWbLegend(el) {
+  function buildLegend(el, titleText, items, activeSet) {
     while (el.firstChild) el.removeChild(el.firstChild);
     const title = document.createElement('div');
     title.className = 'ldd-wbl-title';
-    title.textContent = 'พื้นที่แหล่งน้ำ';
+    title.textContent = titleText;
     el.appendChild(title);
-    WB_TYPES.forEach((it) => {
+    items.forEach((it) => {
+      if (activeSet && !activeSet.has(it.code)) return;
       const row = document.createElement('div');
       row.className = 'ldd-wbl-row';
       const sw = document.createElement('span');
@@ -63,22 +76,27 @@
 
   function init(map, options) {
     const opts = options || {};
-    const cbD = $('lddLayerDams'), cbP = $('lddLayerPonds'), cbW = $('lddLayerWaterBodies');
-    const note = $('lddLayerNote'), wbLegend = $('lddWbLegend');
+    const cbD = $('lddLayerDams'), cbP = $('lddLayerPonds'), cbW = $('lddLayerWaterBodies'), cbC = $('lddLayerConservation');
+    const note = $('lddLayerNote'), wbLegend = $('lddWbLegend'), caLegend = $('lddCaLegend');
+    const wbSub = $('lddWbSub'), wbTypeList = $('lddWbTypeList'), wbAllBtn = $('lddWbAll'), wbNoneBtn = $('lddWbNone');
+    const caSub = $('lddCaSub'), caGroupList = $('lddCaGroupList'), caAllBtn = $('lddCaAll'), caNoneBtn = $('lddCaNone');
     const NL = global.NearLogic;
     if (!map || !cbD || !cbP || typeof L === 'undefined' || !NL) return;
 
-    if (wbLegend) {
-      buildWbLegend(wbLegend);
+    function attachLegend(el, titleText, items) {
+      if (!el) return;
+      buildLegend(el, titleText, items);
       const legendCtl = L.control({ position: 'bottomleft' });
       legendCtl.onAdd = () => {
-        wbLegend.classList.add('ldd-wb-legend--map');
-        L.DomEvent.disableClickPropagation(wbLegend);
-        L.DomEvent.disableScrollPropagation(wbLegend);
-        return wbLegend;
+        el.classList.add('ldd-wb-legend--map');
+        L.DomEvent.disableClickPropagation(el);
+        L.DomEvent.disableScrollPropagation(el);
+        return el;
       };
       legendCtl.addTo(map);
     }
+    attachLegend(wbLegend, 'พื้นที่แหล่งน้ำ', WB_TYPES);
+    attachLegend(caLegend, 'พื้นที่โครงการ ปี 50–69', CA_GROUPS);
 
     const AR = global.AreaResponsibility;
     let route = opts.route;
@@ -102,12 +120,46 @@
       clipRenderer = L.svg({ pane: 'lddClipPane' });
     }
 
-    const cache = { dams: null, ponds: null, waterBodies: null, bounds: null };
-    const layers = { dams: null, ponds: null, waterBodies: null };
+    const cache = { dams: null, ponds: null, waterBodies: null, conservation: null, bounds: null };
+    const layers = { dams: null, ponds: null, waterBodies: null, conservation: null };
     const counts = { dams: 0, ponds: 0 };
+    const wbSelected = new Set(WB_TYPES.map((it) => it.code));
+    const caSelected = new Set(CA_GROUPS.map((it) => it.code));
+    let wbData = null;
+    let caData = null;
     let scopeFc = null;
     let tbFilter = null;
     let tbFc = null;
+
+    function populateSubList(listEl, items, cbClass, selectedSet, onChange) {
+      if (!listEl) return [];
+      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+      const cbs = [];
+      items.forEach((it) => {
+        const lbl = document.createElement('label');
+        lbl.className = 'mlc-opt';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = cbClass;
+        cb.value = it.code;
+        cb.checked = selectedSet.has(it.code);
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedSet.add(it.code);
+          else selectedSet.delete(it.code);
+          onChange();
+        });
+        const dot = document.createElement('span');
+        dot.className = 'mlc-dot';
+        dot.style.background = it.color;
+        dot.style.borderRadius = '2px';
+        lbl.appendChild(cb);
+        lbl.appendChild(dot);
+        lbl.appendChild(document.createTextNode(it.label));
+        listEl.appendChild(lbl);
+        cbs.push(cb);
+      });
+      return cbs;
+    }
 
     function emitCount(key, count) {
       global.dispatchEvent(new CustomEvent('map-extra-count', { detail: { key, label: CFG[key].label, count } }));
@@ -152,7 +204,7 @@
       scopeFc = { type: 'FeatureCollection', features: tambonFeatures(bounds) };
     }
     function updateOutline() {
-      const show = scoped && cbW && cbW.checked && scopeFc && scopeFc.features.length;
+      const show = scoped && ((cbW && cbW.checked) || (cbC && cbC.checked)) && scopeFc && scopeFc.features.length;
       if (!show) {
         if (outline) { map.removeLayer(outline); outline = null; }
         return;
@@ -249,9 +301,50 @@
         ? { pane: 'lddClipPane', renderer: clipRenderer }
         : null;
       return L.geoJSON(data, Object.assign({
+        filter: (f) => wbSelected.has(f && f.properties && f.properties.t),
         style: wbStyle,
         onEachFeature: (f, lyr) => {
           lyr.bindTooltip(wbTooltipHtml(f), { className: 'ldd-wb-tip', sticky: true });
+        }
+      }, clipOpts));
+    }
+
+    function caStyle(f) {
+      const g = f && f.properties && f.properties.g;
+      const info = (g && CA_MAP[g]) || CA_DEFAULT;
+      const gtype = f && f.geometry && f.geometry.type;
+      if (gtype === 'LineString' || gtype === 'MultiLineString') {
+        return { color: info.color, weight: 3, opacity: 0.95 };
+      }
+      return { color: info.color, weight: 1.5, opacity: 0.95, fillColor: info.color, fillOpacity: 0.35 };
+    }
+
+    function caPopupHtml(f) {
+      const pr = (f && f.properties) || {};
+      const info = (pr.g && CA_MAP[pr.g]) || CA_DEFAULT;
+      const parts = ['<b>' + esc(info.label) + '</b>'];
+      if (pr.p) parts.push('<b>โครงการ:</b> ' + esc(pr.p));
+      if (pr.s) parts.push('<b>พื้นที่:</b> ' + esc(pr.s));
+      if (pr.w) parts.push('<b>ลักษณะงาน:</b> ' + esc(pr.w));
+      if (pr.y != null && pr.y !== '') parts.push('<b>ปี พ.ศ.:</b> ' + esc(pr.y));
+      const loc = [];
+      if (pr.v) loc.push('บ้าน' + esc(pr.v));
+      if (pr.tb) loc.push('ต.' + esc(pr.tb));
+      if (pr.a) loc.push('อ.' + esc(pr.a));
+      if (loc.length) parts.push('<b>ที่ตั้ง:</b> ' + loc.join(' '));
+      if (pr.r != null && pr.r !== '') parts.push('<b>ขนาด:</b> ' + esc(pr.r) + ' ไร่');
+      return '<div class="ldd-popup">' + parts.join('<br>') + '<div class="ldd-popup-src">ที่มา: กรมพัฒนาที่ดิน</div></div>';
+    }
+
+    function makeConservationLayer(data) {
+      const clipOpts = scoped && clipRenderer && scopeFc && scopeFc.features.length
+        ? { pane: 'lddClipPane', renderer: clipRenderer }
+        : null;
+      return L.geoJSON(data, Object.assign({
+        filter: (f) => caSelected.has(f && f.properties && f.properties.g),
+        style: caStyle,
+        onEachFeature: (f, lyr) => {
+          lyr.bindPopup(caPopupHtml(f), { className: 'ldd-ca-popup-wrap', maxWidth: 280 });
         }
       }, clipOpts));
     }
@@ -316,11 +409,52 @@
       }
     }
 
+    function syncWbLegend() {
+      if (!wbLegend) return;
+      if (!cbW || !cbW.checked || wbSelected.size === 0) {
+        wbLegend.hidden = true;
+        return;
+      }
+      buildLegend(wbLegend, 'พื้นที่แหล่งน้ำ', WB_TYPES, wbSelected);
+      wbLegend.hidden = false;
+    }
+
+    function syncCaLegend() {
+      if (!caLegend) return;
+      if (!cbC || !cbC.checked || caSelected.size === 0) {
+        caLegend.hidden = true;
+        return;
+      }
+      buildLegend(caLegend, 'พื้นที่โครงการ ปี 50–69', CA_GROUPS, caSelected);
+      caLegend.hidden = false;
+    }
+
+    function rebuildWaterBodies() {
+      syncWbLegend();
+      if (!cbW || !cbW.checked || !wbData) return;
+      if (layers.waterBodies && map.hasLayer(layers.waterBodies)) map.removeLayer(layers.waterBodies);
+      layers.waterBodies = makeWaterBodiesLayer(wbData);
+      layers.waterBodies.addTo(map);
+      if (scoped) ensureClip();
+      updateOutline();
+    }
+
+    function rebuildConservation() {
+      syncCaLegend();
+      if (!cbC || !cbC.checked || !caData) return;
+      if (layers.conservation && map.hasLayer(layers.conservation)) map.removeLayer(layers.conservation);
+      layers.conservation = makeConservationLayer(caData);
+      layers.conservation.addTo(map);
+      if (scoped) ensureClip();
+      updateOutline();
+    }
+
     async function toggleWaterBodies() {
       if (!cbW) return;
       if (!cbW.checked) {
         if (layers.waterBodies) map.removeLayer(layers.waterBodies);
-        if (wbLegend) wbLegend.hidden = true;
+        if (wbSub) wbSub.hidden = true;
+        syncWbLegend();
         updateOutline();
         refreshNote();
         return;
@@ -330,21 +464,71 @@
         if (scoped) jobs.push(load('bounds', BOUNDS_URL));
         const res = await Promise.all(jobs);
         if (!cbW.checked) return;
+        wbData = res[0];
         if (scoped && res[1]) buildScope(res[1]);
-        if (!layers.waterBodies) layers.waterBodies = makeWaterBodiesLayer(res[0]);
-        if (!map.hasLayer(layers.waterBodies)) layers.waterBodies.addTo(map);
-        if (scoped) ensureClip();
-        if (wbLegend) wbLegend.hidden = false;
-        updateOutline();
+        if (wbSub) wbSub.hidden = false;
+        rebuildWaterBodies();
         refreshNote();
       } catch (e) {
         console.warn('ldd water-bodies load failed', e);
         cbW.checked = false;
-        if (wbLegend) wbLegend.hidden = true;
+        if (wbSub) wbSub.hidden = true;
+        syncWbLegend();
         updateOutline();
         setNote(ERR_TEXT, true);
       }
     }
+
+    async function toggleConservation() {
+      if (!cbC) return;
+      if (!cbC.checked) {
+        if (layers.conservation) map.removeLayer(layers.conservation);
+        if (caSub) caSub.hidden = true;
+        syncCaLegend();
+        updateOutline();
+        refreshNote();
+        return;
+      }
+      try {
+        const jobs = [load('conservation', CA_URL)];
+        if (scoped) jobs.push(load('bounds', BOUNDS_URL));
+        const res = await Promise.all(jobs);
+        if (!cbC.checked) return;
+        caData = res[0];
+        if (scoped && res[1]) buildScope(res[1]);
+        if (caSub) caSub.hidden = false;
+        rebuildConservation();
+        refreshNote();
+      } catch (e) {
+        console.warn('ldd conservation load failed', e);
+        cbC.checked = false;
+        if (caSub) caSub.hidden = true;
+        syncCaLegend();
+        updateOutline();
+        setNote(ERR_TEXT, true);
+      }
+    }
+
+    const wbCbs = populateSubList(wbTypeList, WB_TYPES, 'ldd-wb-type-cb', wbSelected, rebuildWaterBodies);
+    const caCbs = populateSubList(caGroupList, CA_GROUPS, 'ldd-ca-group-cb', caSelected, rebuildConservation);
+    if (wbAllBtn) wbAllBtn.addEventListener('click', () => {
+      wbCbs.forEach((cb) => { cb.checked = true; wbSelected.add(cb.value); });
+      rebuildWaterBodies();
+    });
+    if (wbNoneBtn) wbNoneBtn.addEventListener('click', () => {
+      wbCbs.forEach((cb) => { cb.checked = false; });
+      wbSelected.clear();
+      rebuildWaterBodies();
+    });
+    if (caAllBtn) caAllBtn.addEventListener('click', () => {
+      caCbs.forEach((cb) => { cb.checked = true; caSelected.add(cb.value); });
+      rebuildConservation();
+    });
+    if (caNoneBtn) caNoneBtn.addEventListener('click', () => {
+      caCbs.forEach((cb) => { cb.checked = false; });
+      caSelected.clear();
+      rebuildConservation();
+    });
 
     global.addEventListener('map-tambons-change', (e) => {
       const next = e && e.detail && Array.isArray(e.detail.tambons) ? e.detail.tambons.slice() : null;
@@ -361,6 +545,7 @@
 
     POINT_KEYS.forEach((key) => CFG[key].cb.addEventListener('change', () => { toggle(key); }));
     if (cbW) cbW.addEventListener('change', () => { toggleWaterBodies(); });
+    if (cbC) cbC.addEventListener('change', () => { toggleConservation(); });
     refreshNote();
   }
 

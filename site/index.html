@@ -2475,7 +2475,7 @@ function setupExecFilters() {
     else { var ctl={district:efD,authority:efA,type:efTy,status:efSt,problem:efPr}[k]; if(!ctl) return;
       ctl.value=(k==='district'?LOCKED_DISTRICT:(k==='authority'?LOCKED_AUTHORITY:'')); ctl.dispatchEvent(new Event('change')); }
   });
-  document.getElementById('efReset').addEventListener('click',function(){ dssSel=null;dssVersion++; execFilter={district:LOCKED_DISTRICT,authority:LOCKED_AUTHORITY,tambon:'',type:'',q:'',status:'',problem:''};clearTimeout(efQTimer);efQ.value='';efQClear.style.display='none';efSt.value='';efPr.value='';resetKpiTambonExpansion();crossFilter={type:null,tambon:null,problem:null};efD.value=LOCKED_DISTRICT;efTy.value='';refreshExecAuthorities();refreshExecTambons();lockAreaControls();updateCrossFilterBar();runBuildExec(); });
+  document.getElementById('efReset').addEventListener('click',function(){ dssSel=null;dssVersion++; if(map) map.closePopup(); execFilter={district:LOCKED_DISTRICT,authority:LOCKED_AUTHORITY,tambon:'',type:'',q:'',status:'',problem:''};clearTimeout(efQTimer);efQ.value='';efQClear.style.display='none';efSt.value='';efPr.value='';resetKpiTambonExpansion();crossFilter={type:null,tambon:null,problem:null};efD.value=LOCKED_DISTRICT;efTy.value='';refreshExecAuthorities();refreshExecTambons();lockAreaControls();updateCrossFilterBar();runBuildExec(); });
 }
 setupExecFilters();
 

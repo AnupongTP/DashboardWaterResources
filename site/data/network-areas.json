@@ -1,0 +1,12 @@
+[
+  {"province":"เชียงราย","amphoe":"เมืองเชียงราย","tambon":"ดอยลาน","authority":"ทต.ดอยลาน"},
+  {"province":"เชียงราย","amphoe":"แม่จัน","tambon":"แม่ไร่","authority":"ทต.แม่ไร่"},
+  {"province":"เชียงใหม่","amphoe":"พร้าว","tambon":"ป่าตุ้ม","authority":"ทต.ป่าตุ้ม"},
+  {"province":"เชียงใหม่","amphoe":"ฝาง","tambon":"เวียง","authority":"ทต.เวียงฝาง"},
+  {"province":"พะเยา","amphoe":"ปง","tambon":"งิม","authority":"อบต.งิม"},
+  {"province":"พะเยา","amphoe":"เชียงคำ","tambon":"เวียง","authority":"ทต.เวียง"},
+  {"province":"น่าน","amphoe":"เมืองน่าน","tambon":"บ่อสวก","authority":"อบต.บ่อสวก"},
+  {"province":"น่าน","amphoe":"เวียงสา","tambon":"ยาบหัวนา","authority":"อบต.ยาบหัวนา"},
+  {"province":"ลำพูน","amphoe":"เมืองลำพูน","tambon":"ศรีบัวบาน","authority":"ทต.ศรีบัวบาน"},
+  {"province":"ลำพูน","amphoe":"แม่ทา","tambon":"ทาทุ่งหลวง","authority":"ทต.ทาทุ่งหลวง"}
+]

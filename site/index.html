@@ -1531,6 +1531,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               </div>
 
               <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcStructureEnable"><span class="mlc-dot" style="background:#1f2937;"></span>สถานะโครงสร้าง</label>
+              <label class="mlc-opt mlc-parent" id="mlcNetworkWrap"><input type="checkbox" id="mlcNetworkEnable" checked><span class="mlc-dot" style="background:#7c5cf0;"></span><span id="mlcNetworkLabel">พื้นที่เครือข่าย (10 อปท.)</span></label>
 
               <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcProblemEnable"><span class="mlc-dot" style="background:#e65100;"></span>ตัวกรองปัญหาที่พบเจอ</label>
               <div class="mlc-sub" id="mlcProblemSub" style="display:none;">
@@ -2013,6 +2014,32 @@ function hasUsableCoordinate(record) {
   return !(lat === 0 && lng === 0);
 }
 const COORDINATED_RECORDS = DECORATED_RECORDS.filter(hasUsableCoordinate);
+let NETWORK_AREAS = [];
+try {
+  if (location.protocol !== 'file:') {
+    const netRes = await fetch('/data/network-areas.json', { cache: 'force-cache' });
+    if (netRes.ok) {
+      const netJson = await netRes.json();
+      if (Array.isArray(netJson)) NETWORK_AREAS = netJson;
+    }
+  }
+} catch (_) { NETWORK_AREAS = []; }
+// Embedded copy (must match site/data/network-areas.json): network records stay out of RAW even when the JSON fails to load.
+const NETWORK_TAMBONS_EMBEDDED = ['ดอยลาน','แม่ไร่','ป่าตุ้ม','เวียง','งิม','บ่อสวก','ยาบหัวนา','ศรีบัวบาน','ทาทุ่งหลวง'];
+const NETWORK_TAMBONS = new Set(NETWORK_TAMBONS_EMBEDDED.concat(NETWORK_AREAS.map((a) => a && a.tambon).filter(Boolean)));
+function isNetworkRecord(r) {
+  return Boolean(r && NETWORK_TAMBONS.has(r.tambon));
+}
+function networkAreaOf(r) {
+  if (!r || !r.tambon) return null;
+  const byTb = NETWORK_AREAS.filter((a) => a && a.tambon === r.tambon);
+  if (!byTb.length) return null;
+  const rawAuth = r.localAuthorityRaw || r.localAuthority || '';
+  return byTb.find((a) => a.authority === rawAuth) || byTb[0];
+}
+const NON_NETWORK_COORDINATED = COORDINATED_RECORDS.filter((r) => !isNetworkRecord(r));
+const NETWORK_POINTS = AUTHORITY_MODE ? [] : COORDINATED_RECORDS.filter(isNetworkRecord);
+window.NETWORK_POINTS = NETWORK_POINTS;
 const STRUCTURE_STATUS = {
   existing: 'โครงสร้างเดิม',
   repair: 'โครงสร้างชำรุด/ซ่อมแซม',
@@ -2038,8 +2065,8 @@ function isPlannedRecord(r) {
   const k = structureKey(r);
   return k === 'planned' || k === 'unplanned';
 }
-const COUNTED_RECORDS = COORDINATED_RECORDS.filter((r) => !isPlannedRecord(r));
-const PLAN_RECORDS_ALL = COORDINATED_RECORDS.filter(isPlannedRecord);
+const COUNTED_RECORDS = NON_NETWORK_COORDINATED.filter((r) => !isPlannedRecord(r));
+const PLAN_RECORDS_ALL = NON_NETWORK_COORDINATED.filter(isPlannedRecord);
 const PLAN_POINTS = DISTRICT_MODE
   ? PLAN_RECORDS_ALL.filter((record) => AREA.recordMatchesDistrict(record, AUTHORITY_ROUTE.district))
   : AUTHORITY_MODE
@@ -2112,7 +2139,7 @@ if (AUTHORITY_MODE) {
   } else {
     window.__AUTHORITY_PAGE__ = Object.freeze({slug: AUTHORITY_ROUTE.slug,
       authority: LOCKED_AUTHORITY, count: RAW.length,
-      unresolved: DECORATED_RECORDS.length - DECORATED_RECORDS.filter((r) => !!r.resolvedLocalAuthority).length});
+      unresolved: DECORATED_RECORDS.filter((r) => !isNetworkRecord(r) && !r.resolvedLocalAuthority).length});
   }
 }
 // ===== Selection state (scoped pages only). The DSS card was removed (spec D5 revised 17 Nov 2026). =====
@@ -2141,11 +2168,11 @@ const DAMAGE_PROBLEM_TAGS=['ชำรุด','ไม่สามารถใช�
 
 // สีปรับให้ตรงกับ TYPE_COLORS ของแดชบอร์ดตำบล (maeka.html) สำหรับ 6 ประเภทที่มีข้อมูลร่วมกัน
 // ส่วนอีก 6 ประเภทที่มีเฉพาะข้อมูลระดับจังหวัด ใช้สีในชุดพาเลตเดียวกันเพื่อความกลมกลืน
-const TYPE_COLORS={'ฝาย':'#0e7490','อ่างเก็บน้ำ':'#1d4ed8','อ่างเก็บน้ำ/ ถังเก็บน้ำ':'#1d4ed8','ห้วย/คลอง':'#0d9488','ลำน้ำ/แม่น้ำ':'#1e40af','สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)':'#7c3aed','บ่อน้ำตื้น/บ่อตอก/บ่อวง':'#c2410c','ประตูน้ำ':'#be185d','สถานีสูบน้ำไฟฟ้า':'#15803d','บ่อบาดาล':'#b45309','รางส่งน้ำ/ท่อส่งน้ำ':'#0369a1','บ่อน้ำ (ตามธรรมชาติ)':'#a21caf'};
+const TYPE_COLORS={'ฝาย':'#0e7490','อ่างเก็บน้ำ':'#1d4ed8','อ่างเก็บน้ำ/ ถังเก็บน้ำ':'#1d4ed8','ถังพักน้ำ':'#0891b2','แก้มลิง':'#65a30d','ห้วย/คลอง':'#0d9488','ลำน้ำ/แม่น้ำ':'#1e40af','สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)':'#7c3aed','บ่อน้ำตื้น/บ่อตอก/บ่อวง':'#c2410c','ประตูน้ำ':'#be185d','สถานีสูบน้ำไฟฟ้า':'#15803d','บ่อบาดาล':'#b45309','รางส่งน้ำ/ท่อส่งน้ำ':'#0369a1','บ่อน้ำ (ตามธรรมชาติ)':'#a21caf'};
 // สัญลักษณ์ในหมุดแผนที่ตามประเภทแหล่งน้ำ — 6 ประเภทแรกตรงกับแดชบอร์ดตำบล ส่วนที่เหลือเป็นสัญลักษณ์ใหม่สำหรับประเภทเฉพาะระดับจังหวัด
 const TYPE_ICONS={
   'ฝาย':'🚧','บ่อบาดาล':'🕳️','สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)':'⛲','อ่างเก็บน้ำ':'🏞️','ประตูน้ำ':'🚪','สถานีสูบน้ำไฟฟ้า':'⚡',
-  'อ่างเก็บน้ำ/ ถังเก็บน้ำ':'🛢️','ห้วย/คลอง':'🌊','ลำน้ำ/แม่น้ำ':'🛶','บ่อน้ำตื้น/บ่อตอก/บ่อวง':'🪣','รางส่งน้ำ/ท่อส่งน้ำ':'🚰','บ่อน้ำ (ตามธรรมชาติ)':'🐟'
+  'อ่างเก็บน้ำ/ ถังเก็บน้ำ':'🛢️','ถังพักน้ำ':'🛢️','แก้มลิง':'🌊','ห้วย/คลอง':'🌊','ลำน้ำ/แม่น้ำ':'🛶','บ่อน้ำตื้น/บ่อตอก/บ่อวง':'🪣','รางส่งน้ำ/ท่อส่งน้ำ':'🚰','บ่อน้ำ (ตามธรรมชาติ)':'🐟'
 };
 function typeIcon(t){ return TYPE_ICONS[t] || '💧'; }
 function execProblemBadge(d){
@@ -2536,6 +2563,7 @@ let map,markerLayer,mapInited=false,mapState={
   typeEnabled:true,  types:null,
   statusEnabled:false, statuses:null,
   structureEnabled:false,
+  networkEnabled:true,
   problemEnabled:false, problems:null,
   sizeByVolume:false,
   photoRing:false,
@@ -2740,8 +2768,10 @@ function buildExecPopup(d){
   const gmapUrl=`https://www.google.com/maps?q=${d.lat},${d.lng}&z=17`;
   const appleUrl=`https://maps.apple.com/?ll=${d.lat},${d.lng}&q=${encodeURIComponent(d.name||'แหล่งน้ำ')}`;
   const damageBadge=damaged?`<div class="popup-damage-badge">⚠️ ${(d.problem||'').split(',').filter(p=>DAMAGE_KEYWORDS.some(k=>p.includes(k))).join(', ')}</div>`:'';
+  const netArea=isNetworkRecord(d)?networkAreaOf(d):null;
+  const netLine=netArea?`<div>🌐 พื้นที่เครือข่าย: ${netArea.authority} อ.${netArea.amphoe} จ.${netArea.province}</div>`:'';
   const photoBox=(AUTHORITY_MODE&&window.ScopedImages)?(window.ScopedImages.fileId(d.imglink!==undefined?d.imglink:d.image)?`<div class="pp-imgwrap">${window.ScopedImages.tag(d.imglink!==undefined?d.imglink:d.image,'pp-img',d.name||'แหล่งน้ำ')}</div>`:''):d.imglink?`<div style="margin:8px 0;border-radius:8px;overflow:hidden;background:#eef;min-height:120px;display:flex;align-items:center;justify-content:center;position:relative;">${imgTag(d.imglink,'width:100%;max-height:180px;object-fit:cover;display:block;border-radius:8px;')}<a href="${d.imglink}" target="_blank" rel="noopener" style="position:absolute;bottom:5px;right:5px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:3px 7px;border-radius:5px;text-decoration:none;">🔍 ขนาดเต็ม</a></div>`:`<div style="margin:8px 0;height:80px;background:#eef0f4;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:12px;">ไม่มีภาพถ่าย</div>`;
-  return `<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${d.name||'ไม่ระบุชื่อ'}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${typeIcon(d.type)} ${d.type||''} · ${d.tambon||''} ${d.village?'· '+d.village:''}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${authorityDisplay(d)}</div>${damageBadge}${photoBox}<div style="font-size:12px;color:#333;line-height:1.8;margin-bottom:6px;"><div>📐 ${d.width||'-'}×${d.length||'-'}×${d.depth||'-'} ม.</div><div>💧 ${fmtN(d.volume)} ลบ.ม.</div><div>👤 ${d.owner||'-'}</div><div>🏗️ สถานะโครงสร้าง: ${d.structureStatus||'ไม่ระบุ'}</div><div style="color:#999;font-size:11px;">📍 ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`;
+  return `<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${d.name||'ไม่ระบุชื่อ'}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${typeIcon(d.type)} ${d.type||''} · ${d.tambon||''} ${d.village?'· '+d.village:''}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${authorityDisplay(d)}</div>${damageBadge}${photoBox}<div style="font-size:12px;color:#333;line-height:1.8;margin-bottom:6px;"><div>📐 ${d.width||'-'}×${d.length||'-'}×${d.depth||'-'} ม.</div><div>💧 ${fmtN(d.volume)} ลบ.ม.</div><div>👤 ${d.owner||'-'}</div><div>🏗️ สถานะโครงสร้าง: ${d.structureStatus||'ไม่ระบุ'}</div>${netLine}<div style="color:#999;font-size:11px;">📍 ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`;
 }
 function renderMap(data){
   if(!mapInited)initMap();
@@ -2789,6 +2819,16 @@ m._recId=d.id;m.authorityRecordId=d.id;markerById.set(d.id,m);
 WaterMapPopup.bind(m,map,()=>buildExecPopup(d),{maxWidth:275,minWidth:255});
 markerLayer.addLayer(m);
   });
+  if(mapState.networkEnabled && NETWORK_POINTS.length){
+    NETWORK_POINTS.forEach(d=>{
+      if(d.lat==null||d.lng==null)return;
+      const st=markerStyle(d);
+      const m=L.marker([d.lat,d.lng],{icon:makeExecIcon(d,st)});
+      m._recId=d.id;m.authorityRecordId=d.id;markerById.set(d.id,m);
+      WaterMapPopup.bind(m,map,()=>buildExecPopup(d),{maxWidth:275,minWidth:255});
+      markerLayer.addLayer(m);
+    });
+  }
   }
   $('#n-map').textContent=`(${fmtN(n)} จุดที่มีพิกัด)`;
   buildMapLegend(data, planData);
@@ -2869,6 +2909,19 @@ markerLayer.addLayer(m);
     mapState.structureEnabled=e.target.checked;
     renderMap(getExecData());
   });
+
+  // ── ชั้น "พื้นที่เครือข่าย (10 อปท.)" (เฉพาะหน้าจังหวัด, เปิดเป็นค่าเริ่มต้น) ──
+  const netWrap=document.getElementById('mlcNetworkWrap'), netEnableCb=document.getElementById('mlcNetworkEnable'), netLbl=document.getElementById('mlcNetworkLabel');
+  if(AUTHORITY_MODE || !NETWORK_AREAS.length){
+    if(netWrap){ netWrap.hidden=true; netWrap.style.display='none'; }
+    mapState.networkEnabled=false;
+  } else {
+    if(netLbl) netLbl.textContent=`พื้นที่เครือข่าย (10 อปท.) (${fmtN(NETWORK_POINTS.length)})`;
+    if(netEnableCb) netEnableCb.addEventListener('change',e=>{
+      mapState.networkEnabled=e.target.checked;
+      renderMap(getExecData());
+    });
+  }
 
   // ── ชั้น "ตัวกรองปัญหาที่พบเจอ" — รายละเอียดปัญหาเฉพาะจุด (วัชพืช/ตื้นเขิน/น้ำมีสี ฯลฯ) แยกจากสถานะการใช้งานหลัก ──
   const problemEnableCb=document.getElementById('mlcProblemEnable'), problemSub=document.getElementById('mlcProblemSub'), problemList=document.getElementById('mlcProblemList');

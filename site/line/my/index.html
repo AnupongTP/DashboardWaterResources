@@ -67,6 +67,7 @@
     <div class="title"><span class="chip" aria-hidden="true">📍</span><h1>เลือกการใช้งาน</h1></div>
     <p class="sub">เปิดแดชบอร์ดตามพื้นที่ของคุณ</p>
     <p class="current" id="current" hidden></p>
+    <button type="button" class="general" id="keepBtn" hidden></button>
     <form id="codeForm">
       <label for="code">สำหรับเจ้าหน้าที่: กรอกรหัสพื้นที่</label>
       <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
@@ -144,6 +145,7 @@
 
   function busy(on) {
     $('submitBtn').disabled = on;
+    $('keepBtn').disabled = on;
   }
 
   function showChoose(current) {
@@ -151,11 +153,19 @@
     message('');
     busy(false);
     const currentEl = $('current');
+    const keep = $('keepBtn');
     if (current) {
       currentEl.textContent = 'พื้นที่ปัจจุบัน: ' + current.name;
       currentEl.hidden = false;
     } else {
       currentEl.hidden = true;
+    }
+    // เจ้าหน้าที่ที่มีพื้นที่แล้ว (เช่น เผลอกด "กลับสู่เมนูหลัก") ได้เมนูเจ้าหน้าที่คืนโดยไม่ต้องกรอกรหัสใหม่
+    if (current && current.mode === 'staff') {
+      keep.textContent = 'ใช้พื้นที่เดิม (' + current.name + ')';
+      keep.hidden = false;
+    } else {
+      keep.hidden = true;
     }
   }
 
@@ -234,6 +244,7 @@
     if (!code) { message('กรุณากรอกรหัสพื้นที่', 'error'); return; }
     submit({ code: code });
   });
+  $('keepBtn').addEventListener('click', () => submit({ mode: 'current' }));
 
   if (isChangeRequest(location.search)) $('status').textContent = 'กำลังเปิดหน้าตั้งค่าพื้นที่…';
   start().catch(() => go(PROVINCE));

@@ -58,8 +58,22 @@ export function createRegisterHandler(deps) {
       body = null;
     }
     const isGeneral = body && body.mode === 'general';
+    const isCurrent = body && body.mode === 'current';
     const hasCode = body && body.mode === undefined && typeof body.code === 'string';
-    if (!isGeneral && !hasCode) return reply({ ok: false, error: 'invalid_request' }, 400);
+    if (!isGeneral && !isCurrent && !hasCode) return reply({ ok: false, error: 'invalid_request' }, 400);
+
+    // ใช้พื้นที่เดิม (หลังกด "กลับสู่เมนูหลัก"): ไม่เขียนทะเบียน แค่ผูกเมนูเจ้าหน้าที่คืน
+    if (isCurrent) {
+      let record;
+      try {
+        record = await deps.registrations.get(userId);
+      } catch (error) {
+        return storageFailed(error);
+      }
+      const area = record && record.mode === 'staff' && findArea(record.type, record.slug);
+      if (!area) return reply({ ok: false, error: 'no_current_area' }, 400);
+      return reply({ ok: true, mode: 'staff', name: area.name, url: areaUrl(area), ...(await linkMenu(deps, userId, 'staff')) });
+    }
 
     if (isGeneral) {
       try {

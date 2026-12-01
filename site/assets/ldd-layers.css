@@ -1,0 +1,12 @@
+/* Land Development Department (LDD) optional map layers (Round 1: check dams + farm ponds) */
+.ldd-dot-dam,.ldd-dot-pond{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;}
+.ldd-dot-dam{background:#65a30d;}
+.ldd-dot-pond{background:#db2777;}
+.ldd-pin-dam,.ldd-pin-pond{width:12px;height:12px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);}
+.ldd-pin-dam{background:#65a30d;}
+.ldd-pin-pond{background:#db2777;}
+.ldd-popup{font-family:'Sarabun',sans-serif;font-size:13px;line-height:1.7;color:#333;}
+.ldd-popup b{color:#1c1b4b;font-weight:700;}
+.ldd-popup .popup-nav-btn{display:block;margin-top:8px;padding:7px 12px;border-radius:12px;background:linear-gradient(135deg,#5b3fd6,#7c5cf0);color:#fff!important;text-align:center;font-size:12.5px;font-weight:700;text-decoration:none;font-family:'Sarabun',sans-serif;}
+.ldd-popup .popup-nav-btn:hover{filter:brightness(1.06);}
+.ldd-popup-src{margin-top:6px;font-size:11px;color:#8584a8;text-align:center;}

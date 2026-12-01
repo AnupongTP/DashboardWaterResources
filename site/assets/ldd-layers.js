@@ -83,6 +83,11 @@
     const NL = global.NearLogic;
     if (!map || !cbD || !cbP || typeof L === 'undefined' || !NL) return;
 
+    // ซ่อนกล่องคำอธิบายมุมซ้ายล่างชั่วคราวขณะมี popup เปิด (กันกล่องบัง popup บนจอเล็ก)
+    const mapEl = map.getContainer();
+    map.on('popupopen', () => mapEl.classList.add('map-popup-open'));
+    map.on('popupclose', () => mapEl.classList.remove('map-popup-open'));
+
     function attachLegend(el, titleText, items) {
       if (!el) return;
       buildLegend(el, titleText, items);

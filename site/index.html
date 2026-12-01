@@ -847,6 +847,10 @@ canvas{max-width:100%!important;}
 .mlc-panel{position:absolute;top:42px;right:0;background:#fff;border-radius:10px;box-shadow:0 6px 24px rgba(13,40,70,.2);padding:8px;min-width:270px;max-height:min(70vh,380px);overflow-y:auto;display:none;border:1px solid #dbe6f0;}
 .mlc-panel.open{display:block;}
 .mlc-section-title{font-size:10.5px;font-weight:800;color:#5a7080;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px 4px;}
+.mlc-tb-toggle{background:none;border:none;width:100%;text-align:left;cursor:pointer;font-family:inherit;display:flex;align-items:center;gap:4px;}
+.mlc-tb-toggle:focus-visible{outline:3px solid #7c5cf0;outline-offset:3px;border-radius:6px;}
+#mlcTbSummary{font-weight:600;text-transform:none;letter-spacing:0;}
+.mlc-tb-toggle .mlc-tb-arrow{margin-left:auto;}
 .mlc-divider{height:1px;background:#e3ecf3;margin:4px 4px;}
 .mlc-opt{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:12.5px;color:#1a2d3d;}
 .mlc-opt:hover{background:#f0f5fa;}
@@ -1532,12 +1536,20 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
                 <div class="mlc-mini-list" id="mlcProblemList"></div>
               </div>
 
-            <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcStreamEnable"><span class="mlc-dot" style="background:#38bdf8;"></span>เส้นทางน้ำ</label>
+              <div class="mlc-divider"></div>
+              <button type="button" class="mlc-section-title mlc-tb-toggle" id="mlcTbToggle" aria-expanded="false" aria-controls="mlcTbBody">ตำบลที่แสดงบนแผนที่ <span id="mlcTbSummary">· ทุกตำบล (0)</span> <span class="mlc-tb-arrow" aria-hidden="true">▾</span></button>
+              <div id="mlcTbBody" hidden>
+                <div class="mlc-mini-actions">
+                  <button type="button" id="mlcTbAll">เลือกทั้งหมด</button>
+                  <button type="button" id="mlcTbNone">ยกเลิกทั้งหมด</button>
+                </div>
+                <div class="mlc-mini-list" id="mlcTambonList"></div>
+              </div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ชั้นข้อมูลน้ำบาดาล</div>
+              <label class="mlc-opt"><input type="checkbox" id="gwLayerWells"><span class="mlc-dot gw-dot-well"></span>จุดบ่อบาดาล</label>
               <label class="mlc-opt"><input type="checkbox" id="gwLayerGwav"><span class="mlc-dot gw-dot-gwav"></span>ศักยภาพน้ำบาดาล (GWAV)</label>
               <label class="mlc-opt"><input type="checkbox" id="gwLayerHydro"><span class="mlc-dot gw-dot-hydro"></span>ชั้นหินอุ้มน้ำ</label>
-              <label class="mlc-opt"><input type="checkbox" id="gwLayerWells"><span class="mlc-dot gw-dot-well"></span>จุดบ่อบาดาล</label>
               <div id="gwLayerNote" class="gw-layer-note"></div>
               <div id="gwGwavLegend" class="gw-gwav-legend" hidden><div class="gwl-title">ศักยภาพน้ำบาดาล (GWAV)</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bfdbfe"></i><i style="background:#60a5fa"></i><i style="background:#2563eb"></i><i style="background:#1e3a8a"></i></span>น้ำจืด</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bbf7d0"></i><i style="background:#4ade80"></i><i style="background:#16a34a"></i><i style="background:#14532d"></i></span>น้ำกร่อย</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#fecaca"></i><i style="background:#f87171"></i><i style="background:#dc2626"></i><i style="background:#7f1d1d"></i></span>น้ำเค็ม</div><div class="gwl-note">สีอ่อน → เข้ม = สูบน้ำได้น้อย → มาก<br>(ต่ำกว่า 2 ถึงมากกว่า 20 ลบ.ม./ชม.)</div>
               </div>
@@ -1559,12 +1571,8 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               <div id="lddWbLegend" class="ldd-wb-legend" hidden></div>
               <div id="lddCaLegend" class="ldd-wb-legend ldd-ca-legend" hidden></div>
               <div class="mlc-divider"></div>
-              <div class="mlc-section-title">ตำบลที่แสดงบนแผนที่</div>
-              <div class="mlc-mini-actions">
-                <button type="button" id="mlcTbAll">เลือกทั้งหมด</button>
-                <button type="button" id="mlcTbNone">ยกเลิกทั้งหมด</button>
-              </div>
-              <div class="mlc-mini-list" id="mlcTambonList"></div>
+              <div class="mlc-section-title">ชั้นข้อมูลอ้างอิง</div>
+            <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcStreamEnable"><span class="mlc-dot" style="background:#38bdf8;"></span>เส้นทางน้ำ</label>
             </div>
           </div>
         </div>
@@ -2826,12 +2834,31 @@ markerLayer.addLayer(m);
       mapState.tambons=(checked.length===boxes.length)?null:new Set(checked);
       window.dispatchEvent(new CustomEvent('map-tambons-change',{detail:{tambons:mapState.tambons?[...mapState.tambons]:null}}));
       renderMap(getExecData());
+      updateTbSummary();
     }
     tbList.addEventListener('change',e=>{ if(e.target.classList.contains('mlc-tb-cb'))syncTambonState(); });
     const btnAll=document.getElementById('mlcTbAll'), btnNone=document.getElementById('mlcTbNone');
     if(btnAll)btnAll.addEventListener('click',()=>{ tbList.querySelectorAll('.mlc-tb-cb').forEach(b=>b.checked=true); syncTambonState(); });
     if(btnNone)btnNone.addEventListener('click',()=>{ tbList.querySelectorAll('.mlc-tb-cb').forEach(b=>b.checked=false); syncTambonState(); });
   }
+  function updateTbSummary(){
+    const sum=document.getElementById('mlcTbSummary');
+    if(!sum||!tbList) return;
+    const boxes=[...tbList.querySelectorAll('.mlc-tb-cb')];
+    const k=boxes.filter(b=>b.checked).length, n=boxes.length;
+    sum.textContent=(k===n)?`· ทุกตำบล (${n})`:`· เลือก ${k} จาก ${n}`;
+  }
+  const tbToggle=document.getElementById('mlcTbToggle'), tbBody=document.getElementById('mlcTbBody');
+  if(tbToggle&&tbBody){
+    const tbArr=tbToggle.querySelector('.mlc-tb-arrow');
+    tbToggle.addEventListener('click',()=>{
+      const open=tbBody.hidden;
+      tbBody.hidden=!open;
+      tbToggle.setAttribute('aria-expanded',open?'true':'false');
+      if(tbArr) tbArr.textContent=open?'▴':'▾';
+    });
+  }
+  updateTbSummary();
 })();
 
 

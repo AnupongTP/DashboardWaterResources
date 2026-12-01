@@ -49,7 +49,14 @@
 
     const cache = { dams: null, ponds: null, bounds: null };
     const layers = { dams: null, ponds: null };
+    const counts = { dams: 0, ponds: 0 };
     let scopeFc = null;
+    let tbFilter = null;
+    let tbFc = null;
+
+    function emitCount(key, count) {
+      global.dispatchEvent(new CustomEvent('map-extra-count', { detail: { key, label: CFG[key].label, count } }));
+    }
 
     function setNote(text, isError) {
       if (!note) return;
@@ -65,10 +72,10 @@
       return cache[key];
     }
 
-    function tambonFeatures(bounds) {
+    function tambonFeaturesFor(names, bounds) {
       const feats = (bounds && bounds.features) || [];
       const out = [];
-      tambons.forEach((t) => {
+      (names || []).forEach((t) => {
         const name = String(t).trim();
         let hit;
         if (name === 'เทศบาลเมือง') {
@@ -82,6 +89,9 @@
       });
       return out;
     }
+    function tambonFeatures(bounds) {
+      return tambonFeaturesFor(tambons, bounds);
+    }
     function buildScope(bounds) {
       if (!scoped || scopeFc) return;
       scopeFc = { type: 'FeatureCollection', features: tambonFeatures(bounds) };
@@ -90,25 +100,29 @@
     function popupHtml(key, r) {
       const dest = encodeURIComponent(r.lat + ',' + r.lng);
       const val = (v) => (v == null || v === '' ? '-' : esc(v));
+      const latTxt = Number.isFinite(r.lat) ? r.lat.toFixed(5) : r.lat;
+      const lngTxt = Number.isFinite(r.lng) ? r.lng.toFixed(5) : r.lng;
       const nav = '<a class="popup-nav-btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' + dest + '">นำทางด้วย Google Maps</a>';
       if (key === 'dams') {
-        return '<div class="ldd-popup"><b>ฝายชะลอน้ำ (พด.)</b><br>'
+        return '<div class="ldd-popup"><b>ฝายชะลอน้ำ</b><br>'
           + '<b>ปี พ.ศ.:</b> ' + val(r.year) + '<br>'
           + '<b>โครงการ:</b> ' + val(r.project) + '<br>'
           + '<b>บ้าน:</b> ' + val(r.village) + ' ม.' + val(r.moo) + '<br>'
           + '<b>ที่ตั้ง:</b> ต.' + val(r.tambon) + ' อ.' + val(r.amphoe) + '<br>'
+          + '<b>พิกัด:</b> ' + val(latTxt) + ', ' + val(lngTxt) + '<br>'
           + nav + '</div>';
       }
       return '<div class="ldd-popup"><b>บ่อจิ๋ว (สระน้ำในไร่นา)</b><br>'
         + '<b>ปี พ.ศ.:</b> ' + val(r.year) + '<br>'
         + '<b>ที่ตั้ง:</b> ม.' + val(r.moo) + ' ต.' + val(r.tambon) + ' อ.' + val(r.amphoe) + '<br>'
+        + '<b>พิกัด:</b> ' + val(latTxt) + ', ' + val(lngTxt) + '<br>'
         + nav
         + '<div class="ldd-popup-src">ที่มา: กรมพัฒนาที่ดิน</div></div>';
     }
 
     const CFG = {
-      dams: { cb: cbD, url: '/data/ldd/check-dams.json', pin: 'ldd-pin-dam', c1: '#65a30d', c2: '#3f6212' },
-      ponds: { cb: cbP, url: '/data/ldd/farm-ponds.json', pin: 'ldd-pin-pond', c1: '#db2777', c2: '#9d174d' }
+      dams: { cb: cbD, url: '/data/ldd/check-dams.json', pin: 'ldd-pin-dam', c1: '#65a30d', c2: '#3f6212', label: 'ฝายชะลอน้ำ' },
+      ponds: { cb: cbP, url: '/data/ldd/farm-ponds.json', pin: 'ldd-pin-pond', c1: '#db2777', c2: '#9d174d', label: 'บ่อจิ๋ว' }
     };
 
     function makeLayer(key, data) {
@@ -116,6 +130,11 @@
       let rows = expandRows(data).filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
       if (scoped && scopeFc && scopeFc.features.length) {
         rows = rows.filter((r) => NL.featureAt({ lat: r.lat, lng: r.lng }, scopeFc));
+      }
+      if (tbFilter !== null) {
+        rows = (!tbFilter.length || !tbFc || !tbFc.features.length)
+          ? []
+          : rows.filter((r) => NL.featureAt({ lat: r.lat, lng: r.lng }, tbFc));
       }
       const group = L.markerClusterGroup({
         iconCreateFunction: global.WaterClusterIcon(cfg.c1, cfg.c2),
@@ -130,6 +149,7 @@
         global.WaterMapPopup.bind(m, map, () => popupHtml(key, r), { maxWidth: 280 });
         return m;
       });
+      counts[key] = markers.length;
       if (typeof group.addLayers === 'function') group.addLayers(markers);
       else markers.forEach((m) => group.addLayer(m));
       return group;
@@ -139,24 +159,44 @@
       const cfg = CFG[key], cb = cfg.cb;
       if (!cb.checked) {
         if (layers[key]) map.removeLayer(layers[key]);
+        emitCount(key, null);
         refreshNote();
         return;
       }
       try {
+        const needBounds = scoped || tbFilter !== null;
         const jobs = [load(key, cfg.url)];
-        if (scoped) jobs.push(load('bounds', BOUNDS_URL));
+        if (needBounds) jobs.push(load('bounds', BOUNDS_URL));
         const res = await Promise.all(jobs);
         if (!cb.checked) return;
-        if (scoped) buildScope(res[1]);
+        if (scoped && res[1]) buildScope(res[1]);
+        if (tbFilter !== null && res[1]) {
+          tbFc = { type: 'FeatureCollection', features: tambonFeaturesFor(tbFilter, res[1]) };
+        }
         if (!layers[key]) layers[key] = makeLayer(key, res[0]);
         if (!map.hasLayer(layers[key])) layers[key].addTo(map);
+        emitCount(key, counts[key]);
         refreshNote();
       } catch (e) {
         console.warn('ldd layer load failed', e);
         cb.checked = false;
+        emitCount(key, null);
         setNote(ERR_TEXT, true);
       }
     }
+
+    global.addEventListener('map-tambons-change', (e) => {
+      const next = e && e.detail && Array.isArray(e.detail.tambons) ? e.detail.tambons.slice() : null;
+      tbFilter = next;
+      tbFc = null;
+      Object.keys(CFG).forEach((key) => {
+        if (layers[key]) {
+          if (map.hasLayer(layers[key])) map.removeLayer(layers[key]);
+          layers[key] = null;
+        }
+        if (CFG[key].cb.checked) toggle(key);
+      });
+    });
 
     Object.keys(CFG).forEach((key) => CFG[key].cb.addEventListener('change', () => { toggle(key); }));
     refreshNote();

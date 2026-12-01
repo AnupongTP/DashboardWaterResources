@@ -1,0 +1,11 @@
+/* Map header total point count + info popover */
+.exec-hero-map > h3{position:relative;}
+#n-map.is-replaced,.is-replaced{display:none!important;}
+.map-count-info{border:0;background:transparent;color:#6b6893;font-size:13px;line-height:1;padding:0 4px;margin-left:2px;cursor:pointer;vertical-align:baseline;font-family:'Sarabun',sans-serif;}
+.map-count-info[hidden]{display:none;}
+.map-count-info:hover{color:#4b34c8;}
+.map-count-info:focus-visible{outline:3px solid #7c5cf0;outline-offset:3px;border-radius:4px;}
+.map-count-pop{position:absolute;left:0;top:calc(100% + 4px);z-index:1100;background:#fff;border:1px solid #e4e0fb;border-radius:10px;box-shadow:0 8px 24px rgba(61,42,170,.08);padding:8px 12px;font-family:'Sarabun',sans-serif;font-size:12px;font-weight:400;color:#1c1b4b;min-width:210px;max-width:calc(100vw - 32px);}
+.map-count-pop[hidden]{display:none;}
+.mcp-row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:2px 0;white-space:nowrap;}
+.mcp-val{font-weight:700;text-align:right;font-variant-numeric:tabular-nums;}

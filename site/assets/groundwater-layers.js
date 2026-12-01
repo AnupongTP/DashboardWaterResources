@@ -57,6 +57,10 @@
     const cache = { gwav: null, hydro: null, bounds: null, wells: null };
     const layers = { gwav: null, hydro: null, wells: null };
     let scopeFc = null, outline = null;
+    let tbFilter = null, tbFc = null, wellsCount = 0;
+    function emitWellsCount(count) {
+      global.dispatchEvent(new CustomEvent('map-extra-count', { detail: { key: 'wells', label: 'จุดบ่อบาดาล', count } }));
+    }
 
     function setNote(text, isError) {
       if (!note) return;
@@ -72,6 +76,23 @@
       return cache[key];
     }
 
+    function tambonFeaturesFor(names, bounds) {
+      const feats = (bounds && bounds.features) || [];
+      const out = [];
+      (names || []).forEach((t) => {
+        const name = String(t).trim();
+        let hit;
+        if (name === 'เทศบาลเมือง') {
+          hit = feats.filter((f) => f.properties && f.properties.level === 'tambon' && f.properties.name_th === 'ต.เวียง' && f.properties.amphoe_th === 'อ.เมืองพะเยา');
+        } else {
+          const want = name.replace(/^ต\./, '');
+          hit = feats.filter((f) => f.properties && f.properties.level === 'tambon' && String(f.properties.name_th || '').replace(/^ต\./, '') === want);
+        }
+        if (!hit.length) console.warn('groundwater: tambon boundary not found', name);
+        hit.forEach((f) => out.push(f));
+      });
+      return out;
+    }
     function tambonFeatures(bounds) {
       const feats = (bounds && bounds.features) || [];
       const out = [];
@@ -166,12 +187,14 @@
       }
       let wells = NL.expandWells(data).filter((w) => w.coord_ok === true && Number.isFinite(w.lat) && Number.isFinite(w.lng));
       if (scoped && scopeFc) wells = wells.filter((w) => NL.featureAt({ lat: w.lat, lng: w.lng }, scopeFc));
+      if (tbFilter !== null) wells = (!tbFilter.length || !tbFc || !tbFc.features.length) ? [] : wells.filter((w) => NL.featureAt({ lat: w.lat, lng: w.lng }, tbFc));
       const group = L.markerClusterGroup({ iconCreateFunction: global.WaterClusterIcon('#d9480f', '#9a3412'), showCoverageOnHover: false });
       const markers = wells.map((w) => {
         const m = L.marker([w.lat, w.lng], { icon: L.divIcon({ className: '', html: '<div class="gw-well-pin"></div>', iconSize: [14, 14], iconAnchor: [7, 7] }) });
         global.WaterMapPopup.bind(m, map, () => wellHtml(w), { maxWidth: 280 });
         return m;
       });
+      wellsCount = markers.length;
       if (typeof group.addLayers === 'function') group.addLayers(markers); else markers.forEach((m) => group.addLayer(m));
       return group;
     }
@@ -187,18 +210,21 @@
       if (key === 'gwav' && legend) legend.hidden = !cb.checked;
       if (!cb.checked) {
         if (layers[key]) map.removeLayer(layers[key]);
+        if (key === 'wells') emitWellsCount(null);
         updateMask();
         refreshNote();
         return;
       }
       try {
         const jobs = [load(key, cfg.file)];
-        if (scoped) jobs.push(load('bounds', 'boundaries.geojson'));
+        if (scoped || (key === 'wells' && tbFilter !== null)) jobs.push(load('bounds', 'boundaries.geojson'));
         const res = await Promise.all(jobs);
         if (!cb.checked) return;
-        if (scoped) buildScope(res[1]);
+        if (scoped && res[1]) buildScope(res[1]);
+        if (key === 'wells' && tbFilter !== null && res[1]) tbFc = { type: 'FeatureCollection', features: tambonFeaturesFor(tbFilter, res[1]) };
         if (!layers[key]) layers[key] = makeLayer(key, res[0]);
         if (!map.hasLayer(layers[key])) layers[key].addTo(map);
+        if (key === 'wells') emitWellsCount(wellsCount);
         if (key !== 'wells') ensureClip();
         if (key !== 'wells' && layers[key].bringToBack) layers[key].bringToBack();
         updateMask();
@@ -207,10 +233,21 @@
         console.warn('groundwater layer load failed', e);
         cb.checked = false;
         if (key === 'gwav' && legend) legend.hidden = true;
+        if (key === 'wells') emitWellsCount(null);
         updateMask();
         setNote(ERR_TEXT, true);
       }
     }
+
+    global.addEventListener('map-tambons-change', (e) => {
+      tbFilter = e && e.detail && Array.isArray(e.detail.tambons) ? e.detail.tambons.slice() : null;
+      tbFc = null;
+      if (layers.wells) {
+        if (map.hasLayer(layers.wells)) map.removeLayer(layers.wells);
+        layers.wells = null;
+      }
+      if (cbW.checked) toggle('wells');
+    });
 
     Object.keys(CFG).forEach((key) => CFG[key].cb.addEventListener('change', () => { toggle(key); }));
     refreshNote();

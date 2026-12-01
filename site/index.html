@@ -1505,7 +1505,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
       </div>
       <div class="exec-hero-map">
         <h3 style="font-size:12.5px;font-weight:700;color:#0d47a1;margin-bottom:8px;">
-          <span>ตำแหน่งแหล่งน้ำบนแผนที่ <span class="n" id="n-map"></span></span>
+          <span>ตำแหน่งแหล่งน้ำบนแผนที่ <span class="n" id="n-map"></span><span class="n" id="n-map-total" hidden></span><button type="button" class="map-count-info" id="nMapInfo" hidden aria-label="รายละเอียดจำนวนจุด" aria-expanded="false" aria-controls="nMapPop">ⓘ</button><div class="map-count-pop" id="nMapPop" role="tooltip" hidden></div></span>
         </h3>
         <div class="map-stage" id="heroMapStage">
           <div id="map"></div>
@@ -1543,8 +1543,8 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               </div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ข้อมูลกรมพัฒนาที่ดิน</div>
-              <label class="mlc-opt"><input type="checkbox" id="lddLayerDams"><span class="mlc-dot ldd-dot-dam"></span>ฝายชะลอน้ำ (พด.)</label>
-              <label class="mlc-opt"><input type="checkbox" id="lddLayerPonds"><span class="mlc-dot ldd-dot-pond"></span>บ่อจิ๋ว (พด.)</label>
+              <label class="mlc-opt"><input type="checkbox" id="lddLayerDams"><span class="mlc-dot ldd-dot-dam"></span>ฝายชะลอน้ำ</label>
+              <label class="mlc-opt"><input type="checkbox" id="lddLayerPonds"><span class="mlc-dot ldd-dot-pond"></span>บ่อจิ๋ว</label>
               <div id="lddLayerNote" class="gw-layer-note"></div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ตำบลที่แสดงบนแผนที่</div>
@@ -1928,6 +1928,8 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="./assets/cluster-icon.js"></script>
 <script src="./assets/map-popup.js"></script>
+<link rel="stylesheet" href="./assets/map-point-count.css">
+<script src="./assets/map-point-count.js"></script>
 <link rel="stylesheet" href="./assets/groundwater-layers.css">
 <script src="./near/near-logic.js"></script>
 <script src="./assets/groundwater-layers.js"></script>
@@ -2810,6 +2812,7 @@ markerLayer.addLayer(m);
       const boxes=[...tbList.querySelectorAll('.mlc-tb-cb')];
       const checked=boxes.filter(b=>b.checked).map(b=>b.value);
       mapState.tambons=(checked.length===boxes.length)?null:new Set(checked);
+      window.dispatchEvent(new CustomEvent('map-tambons-change',{detail:{tambons:mapState.tambons?[...mapState.tambons]:null}}));
       renderMap(getExecData());
     }
     tbList.addEventListener('change',e=>{ if(e.target.classList.contains('mlc-tb-cb'))syncTambonState(); });

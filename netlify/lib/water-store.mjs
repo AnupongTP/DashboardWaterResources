@@ -13,6 +13,13 @@ export const ALLOWED_TAMBONS = new Set([
   'จำป่าหวาย','บ้านถ้ำ','แม่อิง','สันโค้ง','ดงเจน'
 ]);
 
+export const STRUCTURE_STATUSES = new Set([
+  'โครงสร้างเดิม',
+  'โครงสร้างชำรุด/ซ่อมแซม',
+  'โครงการก่อสร้างใหม่ (มีแผน)',
+  'โครงการที่จะก่อสร้างใหม่ (ไม่มีแผน)'
+]);
+
 export const ALLOWED_AUTHORITIES = new Set([
   'ทม.พะเยา','ทต.แม่กา','อบต.แม่นาเรือ','อบต.แม่ใส','อบต.บ้านตุ่น','ทต.บ้านสาง',
   'ทต.สันป่าม่วง','ทต.บ้านต๋อม','ทต.บ้านต๊ำ','ทต.ท่าจำปี','ทต.แม่ปืม','ทต.บ้านใหม่',
@@ -119,7 +126,8 @@ export function normalizeRecord(input) {
     localAuthority: normalizeAuthorityField(input.localAuthority),
     // Optional line-feature fields (Sheet columns Distance/EndXY) used by the Insight network card.
     distance: finiteNumber(input.distance, null),
-    endxy: textOrNull(input.endxy)
+    endxy: textOrNull(input.endxy),
+    structureStatus: STRUCTURE_STATUSES.has(textOrNull(input.structureStatus)) ? textOrNull(input.structureStatus) : null
   };
 }
 

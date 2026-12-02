@@ -1531,7 +1531,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               </div>
 
               <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcStructureEnable"><span class="mlc-dot" style="background:#1f2937;"></span>สถานะโครงสร้าง</label>
-              <label class="mlc-opt mlc-parent" id="mlcNetworkWrap"><input type="checkbox" id="mlcNetworkEnable" checked><span class="mlc-dot" style="background:#7c5cf0;"></span><span id="mlcNetworkLabel">พื้นที่เครือข่าย (10 อปท.)</span></label>
+              <label class="mlc-opt mlc-parent" id="mlcNetworkWrap"><input type="checkbox" id="mlcNetworkEnable" checked><span class="mlc-dot" style="background:#7c5cf0;"></span><span id="mlcNetworkLabel">พื้นที่นอกโครงการ</span></label>
 
               <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcProblemEnable"><span class="mlc-dot" style="background:#e65100;"></span>ตัวกรองปัญหาที่พบเจอ</label>
               <div class="mlc-sub" id="mlcProblemSub" style="display:none;">
@@ -2769,7 +2769,7 @@ function buildExecPopup(d){
   const appleUrl=`https://maps.apple.com/?ll=${d.lat},${d.lng}&q=${encodeURIComponent(d.name||'แหล่งน้ำ')}`;
   const damageBadge=damaged?`<div class="popup-damage-badge">⚠️ ${(d.problem||'').split(',').filter(p=>DAMAGE_KEYWORDS.some(k=>p.includes(k))).join(', ')}</div>`:'';
   const netArea=isNetworkRecord(d)?networkAreaOf(d):null;
-  const netLine=netArea?`<div>🌐 พื้นที่เครือข่าย: ${netArea.authority} อ.${netArea.amphoe} จ.${netArea.province}</div>`:'';
+  const netLine=netArea?`<div>🌐 พื้นที่นอกโครงการ: ${netArea.authority} อ.${netArea.amphoe} จ.${netArea.province}</div>`:'';
   const photoBox=(AUTHORITY_MODE&&window.ScopedImages)?(window.ScopedImages.fileId(d.imglink!==undefined?d.imglink:d.image)?`<div class="pp-imgwrap">${window.ScopedImages.tag(d.imglink!==undefined?d.imglink:d.image,'pp-img',d.name||'แหล่งน้ำ')}</div>`:''):d.imglink?`<div style="margin:8px 0;border-radius:8px;overflow:hidden;background:#eef;min-height:120px;display:flex;align-items:center;justify-content:center;position:relative;">${imgTag(d.imglink,'width:100%;max-height:180px;object-fit:cover;display:block;border-radius:8px;')}<a href="${d.imglink}" target="_blank" rel="noopener" style="position:absolute;bottom:5px;right:5px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:3px 7px;border-radius:5px;text-decoration:none;">🔍 ขนาดเต็ม</a></div>`:`<div style="margin:8px 0;height:80px;background:#eef0f4;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:12px;">ไม่มีภาพถ่าย</div>`;
   return `<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${d.name||'ไม่ระบุชื่อ'}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${typeIcon(d.type)} ${d.type||''} · ${d.tambon||''} ${d.village?'· '+d.village:''}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${authorityDisplay(d)}</div>${damageBadge}${photoBox}<div style="font-size:12px;color:#333;line-height:1.8;margin-bottom:6px;"><div>📐 ${d.width||'-'}×${d.length||'-'}×${d.depth||'-'} ม.</div><div>💧 ${fmtN(d.volume)} ลบ.ม.</div><div>👤 ${d.owner||'-'}</div><div>🏗️ สถานะโครงสร้าง: ${d.structureStatus||'ไม่ระบุ'}</div>${netLine}<div style="color:#999;font-size:11px;">📍 ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`;
 }
@@ -2916,7 +2916,7 @@ markerLayer.addLayer(m);
     if(netWrap){ netWrap.hidden=true; netWrap.style.display='none'; }
     mapState.networkEnabled=false;
   } else {
-    if(netLbl) netLbl.textContent=`พื้นที่เครือข่าย (10 อปท.) (${fmtN(NETWORK_POINTS.length)})`;
+    if(netLbl) netLbl.textContent=`พื้นที่นอกโครงการ (${fmtN(NETWORK_POINTS.length)})`;
     if(netEnableCb) netEnableCb.addEventListener('change',e=>{
       mapState.networkEnabled=e.target.checked;
       renderMap(getExecData());

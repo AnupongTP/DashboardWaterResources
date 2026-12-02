@@ -1,7 +1,12 @@
 // ผูกริชเมนูให้ผู้ใช้รายคน (LINE Messaging API) โดยหา richMenuId จาก alias ที่สคริปต์ scripts/line/create-rich-menu.mjs สร้างไว้
 // link() คืน true = ผูกสำเร็จ, false = ผูกไม่สำเร็จ, null = ยังไม่มี alias (ยังไม่ได้รันสคริปต์สร้างเมนู) — ไม่ throw
 
-export const RICHMENU_ALIASES = Object.freeze({ general: 'kwankukkeb-general', staff: 'kwankukkeb-staff' });
+export const RICHMENU_ALIASES = Object.freeze({ general: 'kwankukkeb-general', staff: 'kwankukkeb-staff', exec: 'kwankukkeb-exec' });
+
+// เจ้าหน้าที่ อปท. → เมนูเจ้าหน้าที่ 5 ช่อง (มีผู้ดูแลระบบ); อำเภอ/จังหวัด (ADMN, LD-ADMN) → เมนูบริหาร 4 ช่อง
+export function staffMenuKind(areaType) {
+  return areaType === 'authority' ? 'staff' : 'exec';
+}
 
 const API = 'https://api.line.me/v2/bot';
 

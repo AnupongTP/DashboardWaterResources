@@ -1,5 +1,6 @@
 import { findArea, areaUrl, DASHBOARD_ORIGIN } from './line-areas.mjs';
 import { lookupCode } from './line-codes.mjs';
+import { staffMenuKind } from './line-richmenu.mjs';
 
 // deps = {verify(idToken)->userId|null, registrations, codes()->Map}
 
@@ -72,7 +73,7 @@ export function createRegisterHandler(deps) {
       }
       const area = record && record.mode === 'staff' && findArea(record.type, record.slug);
       if (!area) return reply({ ok: false, error: 'no_current_area' }, 400);
-      return reply({ ok: true, mode: 'staff', name: area.name, url: areaUrl(area), ...(await linkMenu(deps, userId, 'staff')) });
+      return reply({ ok: true, mode: 'staff', name: area.name, url: areaUrl(area), ...(await linkMenu(deps, userId, staffMenuKind(area.type))) });
     }
 
     if (isGeneral) {
@@ -99,7 +100,7 @@ export function createRegisterHandler(deps) {
     } catch (error) {
       return storageFailed(error);
     }
-    return reply({ ok: true, mode: 'staff', name: hit.area.name, url: areaUrl(hit.area), ...(await linkMenu(deps, userId, 'staff')) });
+    return reply({ ok: true, mode: 'staff', name: hit.area.name, url: areaUrl(hit.area), ...(await linkMenu(deps, userId, staffMenuKind(hit.area.type))) });
   };
 }
 

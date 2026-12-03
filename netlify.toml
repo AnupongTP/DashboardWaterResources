@@ -27,6 +27,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/waterresources/activity"
+  to = "/.netlify/functions/water-activity"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/waterresources/file-bridge"
   to = "/.netlify/functions/waterresources-file-bridge"
   status = 200

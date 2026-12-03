@@ -205,5 +205,56 @@
     return { amphoes, tambons };
   }
 
-  return { parseWells, parseDams, parsePonds, loadAll, provinceGeography };
+  function ringContains(ring, x, y) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const xi = ring[i][0], yi = ring[i][1], xj = ring[j][0], yj = ring[j][1];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+
+  function polygonContains(rings, x, y) {
+    if (!rings.length || !ringContains(rings[0], x, y)) return false;
+    for (let h = 1; h < rings.length; h += 1) if (ringContains(rings[h], x, y)) return false;
+    return true;
+  }
+
+  /**
+   * Agency files carry blank, misspelled or pre-split (ภูกามยาว) tambon/amphoe names. Only a point whose file
+   * (amphoe, tambon) pair is not a real Phayao tambon is re-assigned from the boundaries polygon that contains it:
+   * the simplified polygons disagree with ~1,700 valid file names near borders, so valid names are kept.
+   * The file values are kept as `tambonRaw`/`amphoeRaw`. Mutates and returns stats.
+   */
+  function assignByLocation(records, boundariesJson) {
+    const feats = Array.isArray(boundariesJson && boundariesJson.features) ? boundariesJson.features : [];
+    const areas = [];
+    feats.forEach((f) => {
+      const p = f && f.properties, g = f && f.geometry;
+      if (!p || p.level !== 'tambon' || !g) return;
+      const polys = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      polys.forEach((rings) => (rings[0] || []).forEach((pt) => {
+        if (pt[0] < minX) minX = pt[0]; if (pt[0] > maxX) maxX = pt[0];
+        if (pt[1] < minY) minY = pt[1]; if (pt[1] > maxY) maxY = pt[1];
+      }));
+      areas.push({ amphoe: stripAmphoe(p.amphoe_th), tambon: stripTambon(p.name_th), polys, minX, minY, maxX, maxY });
+    });
+    const known = new Set(areas.map((a) => a.amphoe + '::' + a.tambon));
+    let matched = 0, changed = 0, unmatched = 0;
+    (records || []).forEach((r) => {
+      if (known.has(r.amphoe + '::' + r.tambon)) return;
+      const x = Number(r.lng), y = Number(r.lat);
+      const hit = areas.find((a) => x >= a.minX && x <= a.maxX && y >= a.minY && y <= a.maxY
+        && a.polys.some((rings) => polygonContains(rings, x, y)));
+      if (!hit) { unmatched += 1; return; }
+      matched += 1;
+      if (r.tambon !== hit.tambon || r.amphoe !== hit.amphoe) changed += 1;
+      r.tambonRaw = r.tambon; r.amphoeRaw = r.amphoe;
+      r.tambon = hit.tambon; r.amphoe = hit.amphoe;
+    });
+    return { matched, changed, unmatched };
+  }
+
+  return { parseWells, parseDams, parsePonds, loadAll, provinceGeography, assignByLocation };
 });

@@ -1711,7 +1711,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
 
   <!-- PIVOT TABLE -->
   <div class="pivot-section">
-    <div style="font-size:13px;font-weight:800;color:#0d47a1;margin-bottom:10px;">สรุปข้อมูลในการลงพื้นที่สำรวจ — จำแนกตามประเภทและตำบล <span style="font-weight:400;color:#5b7a99;">(คลิกตัวเลข/หัวตาราง เพื่อกรองข้อมูลด้านล่าง)</span></div>
+    <div id="pivotTitle" style="font-size:13px;font-weight:800;color:#0d47a1;margin-bottom:10px;">สรุปข้อมูลในการลงพื้นที่สำรวจ — จำแนกตามประเภทและตำบล <span style="font-weight:400;color:#5b7a99;">(คลิกตัวเลข/หัวตาราง เพื่อกรองข้อมูลด้านล่าง)</span></div>
     <div class="mobile-scroll-hint pivot-scroll-hint" aria-hidden="true">↔ เลื่อนซ้าย–ขวาเพื่อดูตารางครบ</div>
     <div class="pivot-wrap" role="region" aria-label="ตารางสรุปจำแนกตามประเภทและตำบล" tabindex="0">
       <table class="pivot"><thead id="pivotHead"></thead><tbody id="pivotBody"></tbody><tfoot id="pivotFoot"></tfoot></table>
@@ -2054,7 +2054,11 @@ if (!AUTHORITY_MODE && AP && location.protocol !== 'file:' && location.protocol 
   ]);
   AGENCY_ALL = agRes && Array.isArray(agRes.records) ? agRes.records : [];
   AGENCY_FAILED = agRes && Array.isArray(agRes.failed) ? agRes.failed : [];
-  if (boundsRes) PROV_GEO = AP.provinceGeography(boundsRes);
+  if (boundsRes) {
+    PROV_GEO = AP.provinceGeography(boundsRes);
+    // Blank/misspelled/pre-split tambon names in the agency files would drop rows from the pivot and add bogus tambon columns.
+    if (typeof AP.assignByLocation === 'function') AP.assignByLocation(AGENCY_ALL, boundsRes);
+  }
 }
 window.AGENCY_POINTS = AGENCY_ALL;
 window.__AGENCY_FAILED__ = AGENCY_FAILED;
@@ -4828,18 +4832,59 @@ function getFiltered(){
   });
 }
 
+function getDetailAgencyData(areaOnly){
+  if(AUTHORITY_MODE)return [];
+  const qToks=(!areaOnly&&state.q)?String(state.q).toLowerCase().split(/\s+/).filter(Boolean):[];
+  return AGENCY_ALL.filter(r=>{
+    if(!r)return false;
+    if(state.district&&r.amphoe!==state.district)return false;
+    if(state.authority&&!AREA.recordMatchesAuthority({tambon:r.tambon,moo:r.moo},state.authority))return false;
+    if(areaOnly)return true;
+    const tbKey=agencyTambonKey(r);
+    if(state.tambon&&tbKey!==state.tambon)return false;
+    if(state.type&&r.type!==state.type)return false;
+    if(state.moo&&String(AREA.normalizeMoo(r.moo)||'')!==String(state.moo))return false;
+    if(state.village&&r.village!==state.village)return false;
+    if(state.status||state.problem||state.rule||state.missing)return false;
+    if(qToks.length){
+      const ex=r.extra||{};
+      const hay=[r.type,r.tambon,r.amphoe,r.moo?'หมู่ '+r.moo:'',r.moo,r.village,ex.code,ex.wellType,ex.project,ex.year].map(v=>v==null?'':String(v)).join(' ').toLowerCase();
+      for(let i=0;i<qToks.length;i++)if(hay.indexOf(qToks[i])<0)return false;
+    }
+    return true;
+  });
+}
+
 // PIVOT
 function buildPivot(data){
-  const PIVOT_TAMBONS=TAMBONS_ORDER.filter(tb=>data.some(r=>r.tambon===tb));
-  const matrix={};TYPES_ORDER.forEach(t=>{matrix[t]={};PIVOT_TAMBONS.forEach(tb=>{matrix[t][tb]=0;});});
-  const rowTotal={};const colTotal={};TYPES_ORDER.forEach(t=>rowTotal[t]=0);PIVOT_TAMBONS.forEach(tb=>colTotal[tb]=0);let grand=0;
-  data.forEach(r=>{
-    if(!r.type||!TYPES_ORDER.includes(r.type))return;
-    const tb=PIVOT_TAMBONS.includes(r.tambon)?r.tambon:null;
+  const pvTitle=document.getElementById('pivotTitle');
+  if(pvTitle&&!AUTHORITY_MODE){
+    pvTitle.innerHTML='สรุปแหล่งน้ำ (ประเภท × ตำบล) <span style="font-weight:400;color:#5b7a99;">(คลิกตัวเลข/หัวตาราง เพื่อกรองข้อมูลด้านล่าง)</span>';
+  }
+  const agPivot=AUTHORITY_MODE?[]:getDetailAgencyData(true);
+  const allPivot=agPivot.length?data.concat(agPivot):data;
+  const PIVOT_TYPES=AUTHORITY_MODE?TYPES_ORDER:TYPES_ORDER.concat(['ฝายชะลอน้ำ','บ่อจิ๋ว']);
+  const tbOf=r=>(r.source?agencyTambonKey(r):r.tambon);
+  const masterTb=TAMBONS_ORDER.filter(tb=>allPivot.some(r=>tbOf(r)===tb));
+  let PIVOT_TAMBONS=masterTb;
+  if(!AUTHORITY_MODE&&agPivot.length){
+    const outScope=allProvinceTambons(state.district).filter(tb=>!MASTER_TAMBON_SET.has(tb));
+    const seenOut=new Set(masterTb);
+    const outActive=outScope.filter(tb=>!seenOut.has(tb)&&agPivot.some(r=>tbOf(r)===tb));
+    outActive.forEach(tb=>seenOut.add(tb));
+    const extraMissing=[...new Set(agPivot.map(tbOf).filter(tb=>tb&&!seenOut.has(tb)))].sort((a,b)=>a.localeCompare(b,'th'));
+    PIVOT_TAMBONS=masterTb.concat(outActive,extraMissing);
+  }
+  const matrix={};PIVOT_TYPES.forEach(t=>{matrix[t]={};PIVOT_TAMBONS.forEach(tb=>{matrix[t][tb]=0;});});
+  const rowTotal={};const colTotal={};PIVOT_TYPES.forEach(t=>rowTotal[t]=0);PIVOT_TAMBONS.forEach(tb=>colTotal[tb]=0);let grand=0;
+  allPivot.forEach(r=>{
+    if(!r.type||!PIVOT_TYPES.includes(r.type))return;
+    const keyTb=tbOf(r);
+    const tb=PIVOT_TAMBONS.includes(keyTb)?keyTb:null;
     if(!tb)return;
     matrix[r.type][tb]++;rowTotal[r.type]++;colTotal[tb]++;grand++;
   });
-  const allV=[];TYPES_ORDER.forEach(t=>PIVOT_TAMBONS.forEach(tb=>allV.push(matrix[t][tb])));
+  const allV=[];PIVOT_TYPES.forEach(t=>PIVOT_TAMBONS.forEach(tb=>allV.push(matrix[t][tb])));
   const maxV=Math.max(...allV,1);
   function hc(v){if(!v)return'zero';const r=v/maxV;return r>=.45?'pivot-heat-3':r>=.18?'pivot-heat-2':r>0?'pivot-heat-1':'';}
   function esc(s){return String(s).replace(/'/g,"\\'");}
@@ -4851,7 +4896,7 @@ function buildPivot(data){
   });
   hrow+='<th style="background:linear-gradient(135deg,#e65100,#ef6c00);">รวม</th></tr>';
   $('#pivotHead').innerHTML=hrow;
-  let bhtml='';TYPES_ORDER.forEach(t=>{
+  let bhtml='';PIVOT_TYPES.forEach(t=>{
     const rt=rowTotal[t]||0;if(!rt)return;
     const rowActive=(curT===t)?' pv-active':'';
     bhtml+=`<tr><td class="pv-clickable${rowActive}" onclick="pvSetType('${esc(t)}')" title="กรองเฉพาะประเภท ${t}">${t}</td>`;
@@ -4869,7 +4914,7 @@ function buildPivot(data){
     const act=(curTb===tb)?' pv-active':'';
     frow+=`<td class="pv-clickable${act}" onclick="pvSetTambon('${esc(tb)}')" title="กรองเฉพาะตำบล ${tb}">${colTotal[tb]||''}</td>`;
   });
-  frow+=`<td>${grand>=1000?(grand/1000).toFixed(1)+'K':grand}</td></tr>`;
+  frow+=`<td>${AUTHORITY_MODE?(grand>=1000?(grand/1000).toFixed(1)+'K':grand):fmtN(grand)}</td></tr>`;
   $('#pivotFoot').innerHTML=frow;
   updatePivotFilterNote();
 }
@@ -4922,8 +4967,12 @@ function renderBars(container,counts){
   container.innerHTML=entries.map(([k,v])=>`<div class="bar-row"><div class="lbl" title="${k}">${k}</div><div class="bar-track"><div class="bar-fill" style="width:${(v/m*100).toFixed(1)}%"></div></div><div class="bar-val">${fmtN(v)}</div></div>`).join('')||'<div style="color:#9ab;font-size:13px;padding:10px;">ไม่พบข้อมูล</div>';
 }
 function renderOverview(data){
-  renderBars($('#chartType'),countBy(data,'type'));$('#n-type').textContent='('+new Set(data.map(d=>d.type)).size+' ประเภท)';
-  renderBars($('#chartTambon'),countBy(data,'tambon'));$('#n-tambon').textContent='('+new Set(data.map(d=>d.tambon)).size+' ตำบล)';
+  const ovData=AUTHORITY_MODE?data:data.concat(getDetailAgencyData());
+  const tbKey=d=>(d.source?agencyTambonKey(d):d.tambon);
+  const tbCounts={};
+  ovData.forEach(d=>{const k=tbKey(d)||'ไม่ระบุ';tbCounts[k]=(tbCounts[k]||0)+1;});
+  renderBars($('#chartType'),countBy(ovData,'type'));$('#n-type').textContent='('+new Set(ovData.map(d=>d.type).filter(Boolean)).size+' ประเภท)';
+  renderBars($('#chartTambon'),tbCounts);$('#n-tambon').textContent='('+new Set(ovData.map(tbKey).filter(Boolean)).size+' ตำบล)';
   const pc={};data.forEach(d=>PROBLEM_TAGS.filter(t=>d.problem&&d.problem.includes(t)).forEach(t=>{pc[t]=(pc[t]||0)+1;}));
   renderBars($('#chartProblem'),pc);$('#n-problem').textContent='('+Object.values(pc).reduce((a,b)=>a+b,0)+' รายการ)';
   const vc={};data.forEach(d=>{if(typeof d.volume==='number'){const k=d.type||'ไม่ระบุ';vc[k]=(vc[k]||0)+d.volume;}});

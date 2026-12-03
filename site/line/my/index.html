@@ -65,16 +65,19 @@
 
 
   <section id="chooseView" hidden>
-    <div class="title"><span class="chip" aria-hidden="true">📍</span><h1>เลือกการใช้งาน</h1></div>
-    <p class="sub">เปิดแดชบอร์ดตามพื้นที่ของคุณ</p>
-    <p class="current" id="current" hidden></p>
-    <button type="button" class="general" id="keepBtn" hidden></button>
+    <div class="title"><span class="chip" aria-hidden="true">📍</span><h1>เข้าสู่ระบบเจ้าหน้าที่</h1></div>
+    <p class="sub">กรอกรหัสพื้นที่ที่ได้รับจากทีมจังหวัด</p>
     <form id="codeForm">
-      <label for="code">สำหรับเจ้าหน้าที่: กรอกรหัสพื้นที่</label>
-      <input id="code" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-      <button type="submit" class="primary" id="submitBtn">ยืนยัน</button>
+      <label for="code">รหัสพื้นที่</label>
+      <input id="code" name="code" placeholder="รหัสพื้นที่" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+      <button type="submit" class="primary" id="submitBtn">เข้าสู่ระบบ</button>
     </form>
     <p id="message" role="status" aria-live="polite"></p>
+    <button type="button" class="general" id="openDashBtn" hidden>เปิดแดชบอร์ด</button>
+    <div id="keepWrap" hidden>
+      <div class="divider">เคยเข้าสู่ระบบแล้ว</div>
+      <button type="button" class="general" id="keepBtn"></button>
+    </div>
   </section>
 </main>
 <footer id="userId" hidden></footer>
@@ -152,20 +155,17 @@
   function showChoose(current) {
     showOnly('choose');
     message('');
+    $('openDashBtn').hidden = true;
     busy(false);
-    const currentEl = $('current');
+    const keepWrap = $('keepWrap');
     const keep = $('keepBtn');
-    if (current) {
-      currentEl.textContent = 'พื้นที่ปัจจุบัน: ' + current.name;
-      currentEl.hidden = false;
-    } else {
-      currentEl.hidden = true;
-    }
     // เจ้าหน้าที่ที่มีพื้นที่แล้ว (เช่น เผลอกด "กลับสู่เมนูหลัก") ได้เมนูเจ้าหน้าที่คืนโดยไม่ต้องกรอกรหัสใหม่
     if (current && current.mode === 'staff') {
-      keep.textContent = 'ใช้พื้นที่เดิม (' + current.name + ')';
+      keep.textContent = 'ใช้พื้นที่เดิม: ' + current.name;
+      keepWrap.hidden = false;
       keep.hidden = false;
     } else {
+      keepWrap.hidden = true;
       keep.hidden = true;
     }
   }
@@ -187,6 +187,7 @@
   async function submit(payload) {
     if (!freshToken() && relogin()) return;
     busy(true);
+    $('openDashBtn').hidden = true;
     message('กำลังบันทึก…');
     try {
       const result = await api('/api/line/register', { method: 'POST', body: JSON.stringify(payload) }, TIMEOUT_MS);
@@ -194,11 +195,18 @@
       if (result.status === 200 && result.body.ok) {
         if (result.body.menuLinked === false) {
           message('บันทึกพื้นที่แล้ว แต่เปลี่ยนเมนูไม่สำเร็จ (ตรวจว่าเพิ่มเพื่อน OA แล้ว) ลองกรอกรหัสอีกครั้งภายหลัง', 'error');
-          setTimeout(() => go(result.body.url), 2000);
+          const openBtn = $('openDashBtn');
+          openBtn.onclick = () => go(result.body.url);
+          openBtn.hidden = false;
+          busy(false);
           return;
         }
-        message('บันทึกแล้ว กำลังเปิด ' + result.body.name + '…', 'ok');
-        go(result.body.url);
+        message('เข้าสู่ระบบแล้ว · ' + result.body.name + ' · กำลังกลับไปที่แชต', 'ok');
+        if (liff.isInClient()) {
+          setTimeout(() => liff.closeWindow(), 600);
+        } else {
+          go(result.body.url);
+        }
         return;
       }
       message(errorText(result), 'error');

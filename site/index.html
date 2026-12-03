@@ -1054,9 +1054,10 @@ canvas{max-width:100%!important;}
 /* bars in detail */
 .bar-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12.5px;}
 .bar-row .lbl{width:175px;flex:none;color:#2a3d50;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.bar-track{flex:1;background:#e8f0f8;border-radius:5px;height:14px;overflow:hidden;}
+.bar-track{flex:1;min-width:0;background:#e8f0f8;border-radius:5px;height:14px;overflow:hidden;}
 .bar-fill{height:100%;background:linear-gradient(90deg,#0d47a1,#42a5f5);border-radius:5px;}
-.bar-val{width:46px;flex:none;font-weight:700;color:#0d47a1;font-variant-numeric:tabular-nums;}
+.bar-val{min-width:56px;flex:none;text-align:right;white-space:nowrap;font-weight:700;color:#0d47a1;font-variant-numeric:tabular-nums;}
+#chartVolume .bar-val{min-width:88px;}
 
 /* map */
 #map{height:520px;border-radius:8px;border:1.5px solid #cdd8e3;position:relative;z-index:1;}

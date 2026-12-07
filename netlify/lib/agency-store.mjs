@@ -4,10 +4,15 @@ import { STORE_NAME } from './water-store.mjs';
 
 export const AGENCY_KEY = 'agency-points';
 export const MAX_AGENCY_BYTES = 4_000_000;
-export const AGENCY_FIELDS = Object.freeze([
+export const AGENCY_FIELDS_V1 = Object.freeze([
   'id', 'source', 'type', 'lat', 'lng', 'amphoe', 'tambon',
   'moo', 'village', 'code', 'year', 'project', 'detail'
 ]);
+export const AGENCY_FIELDS = Object.freeze([
+  ...AGENCY_FIELDS_V1,
+  'name', 'owner', 'problem', 'imglink', 'volume', 'structureStatus', 'note'
+]);
+const AGENCY_V2_TEXT_FIELDS = ['name', 'owner', 'problem', 'imglink', 'structureStatus', 'note'];
 export const ALLOWED_AGENCY_SOURCES = new Set(['dgr', 'ldd']);
 export const ALLOWED_AGENCY_TYPES = new Set(['บ่อบาดาล', 'ฝายชะลอน้ำ', 'บ่อจิ๋ว']);
 
@@ -31,27 +36,33 @@ function isPlainObject(value) {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
+function matchesFieldContract(fields, contract) {
+  return Array.isArray(fields) && fields.length === contract.length && contract.every((f, i) => f === fields[i]);
+}
+
 /**
- * Validate incoming columnar agency-points payload against the fixed contract.
+ * Validate incoming columnar agency-points payload (v1 or v2 contract) and normalize to v2.
  */
 export function validateAgencyPayload(body) {
   if (!isPlainObject(body)) {
     throw badRequest('Body must be a JSON object');
   }
-  if (!Array.isArray(body.fields) || body.fields.length !== AGENCY_FIELDS.length ||
-      body.fields.some((f, i) => f !== AGENCY_FIELDS[i])) {
+  const isV2 = matchesFieldContract(body.fields, AGENCY_FIELDS);
+  const isV1 = !isV2 && matchesFieldContract(body.fields, AGENCY_FIELDS_V1);
+  if (!isV1 && !isV2) {
     throw badRequest('fields do not match agency-points contract');
   }
   if (!Array.isArray(body.rows)) {
     throw badRequest('rows must be an array');
   }
 
+  const expectedRowLen = isV2 ? AGENCY_FIELDS.length : AGENCY_FIELDS_V1.length;
   const seenIds = new Set();
   const cleanRows = [];
 
   for (let i = 0; i < body.rows.length; i += 1) {
     const row = body.rows[i];
-    if (!Array.isArray(row) || row.length !== AGENCY_FIELDS.length) {
+    if (!Array.isArray(row) || row.length !== expectedRowLen) {
       throw badRequest(`Invalid row length at index ${i}`);
     }
 
@@ -107,6 +118,28 @@ export function validateAgencyPayload(body) {
       throw badRequest(`Invalid detail at row ${i}`);
     }
 
+    let name = null;
+    let owner = null;
+    let problem = null;
+    let imglink = null;
+    let volume = null;
+    let structureStatus = null;
+    let note = null;
+
+    if (isV2) {
+      [name, owner, problem, imglink, volume, structureStatus, note] = row.slice(13);
+      const textVals = [name, owner, problem, imglink, structureStatus, note];
+      for (let tIdx = 0; tIdx < AGENCY_V2_TEXT_FIELDS.length; tIdx += 1) {
+        const val = textVals[tIdx];
+        if (val !== null && typeof val !== 'string') {
+          throw badRequest(`Invalid ${AGENCY_V2_TEXT_FIELDS[tIdx]} at row ${i}`);
+        }
+      }
+      if (volume !== null && (typeof volume !== 'number' || !Number.isFinite(volume) || volume < 0)) {
+        throw badRequest(`Invalid volume at row ${i}`);
+      }
+    }
+
     cleanRows.push([
       id,
       source,
@@ -120,7 +153,14 @@ export function validateAgencyPayload(body) {
       code,
       year === null ? null : Math.trunc(year),
       project,
-      detail
+      detail,
+      name,
+      owner,
+      problem,
+      imglink,
+      volume,
+      structureStatus,
+      note
     ]);
   }
 

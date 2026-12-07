@@ -2307,6 +2307,13 @@ function imgTag(link,style='',thumbSize=0){
 }
 function isDamaged(r){return r.problem&&DAMAGE_KEYWORDS.some(k=>r.problem.includes(k));}
 function isUsable(r){return r.problem&&r.problem.includes('ใช้งานได้');}
+function isInspectedAgency(r){return Boolean(r&&typeof r.id==='string'&&r.id.startsWith('ag:')&&String(r.problem||'').trim()!=='');}
+function agencyMatchesScope(r,district,authority){
+  if(!r)return false;
+  if(district&&r.amphoe!==district)return false;
+  if(authority&&!AREA.recordMatchesAuthority({tambon:r.tambon,moo:r.moo},authority))return false;
+  return true;
+}
 function uniqueSorted(arr){return[...new Set(arr.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));}
 function countBy(data,key){const c={};data.forEach(d=>{const k=d[key]||'ไม่ระบุ';c[k]=(c[k]||0)+1;});return c;}
 function authorityDisplay(d){
@@ -2418,12 +2425,7 @@ function execQueryTokens() {
   }
   return _execQTokens;
 }
-function execExtraPass(r) {
-  var toks = execQueryTokens();
-  if (toks.length) {
-    var hay = [r.name, r.owner, r.village, r.moo, r.tambon, r.note].map(function(v){ return v == null ? '' : String(v); }).join(' ').toLowerCase();
-    for (var i = 0; i < toks.length; i++) if (hay.indexOf(toks[i]) < 0) return false;
-  }
+function execStatusProblemPass(r) {
   if ((execFilter.status === 'ok' || execFilter.status === 'bad' || execFilter.status === 'broken') && isPlannedRecord(r)) return false;
   if (execFilter.status === 'ok' && !isUsable(r)) return false;
   if (execFilter.status === 'bad' && !isDamaged(r)) return false;
@@ -2431,6 +2433,14 @@ function execExtraPass(r) {
   if (execFilter.status && Object.prototype.hasOwnProperty.call(STRUCTURE_STATUS, execFilter.status) && structureKey(r) !== execFilter.status) return false;
   if (execFilter.problem && !(r.problem && r.problem.includes(execFilter.problem))) return false;
   return true;
+}
+function execExtraPass(r) {
+  var toks = execQueryTokens();
+  if (toks.length) {
+    var hay = [r.name, r.owner, r.village, r.moo, r.tambon, r.note].map(function(v){ return v == null ? '' : String(v); }).join(' ').toLowerCase();
+    for (var i = 0; i < toks.length; i++) if (hay.indexOf(toks[i]) < 0) return false;
+  }
+  return execStatusProblemPass(r);
 }
 
 function execRecordPass(r) {
@@ -2447,24 +2457,28 @@ function execRecordPass(r) {
 function getExecData(ignoreSummary) {
   return RAW.filter(execRecordPass);
 }
+function agencyQueryMatch(r) {
+  var toks = execQueryTokens();
+  if (!toks.length) return true;
+  var ex = r.extra || {};
+  var hay = [r.name, r.owner, r.problem, r.note, r.type, r.tambon, r.amphoe, r.moo ? 'หมู่ ' + r.moo : '', r.moo, r.village, ex.code, ex.wellType, ex.project, ex.year]
+    .map(function(v){ return v == null ? '' : String(v); }).join(' ').toLowerCase();
+  for (var i = 0; i < toks.length; i++) if (hay.indexOf(toks[i]) < 0) return false;
+  return true;
+}
 function agencyPass(r) {
-  if (!r) return false;
-  if (execFilter.district && r.amphoe !== execFilter.district) return false;
-  if (execFilter.authority && !AREA.recordMatchesAuthority({ tambon: r.tambon, moo: r.moo }, execFilter.authority)) return false;
+  if (!agencyMatchesScope(r, execFilter.district, execFilter.authority)) return false;
   var tbKey = agencyTambonKey(r);
   if (execFilter.tambon && tbKey !== execFilter.tambon) return false;
   if (execFilter.type && r.type !== execFilter.type) return false;
   if (crossFilter.type && r.type !== crossFilter.type) return false;
   if (crossFilter.tambon && tbKey !== crossFilter.tambon) return false;
-  if (execFilter.status || execFilter.problem || crossFilter.problem) return false;
-  var toks = execQueryTokens();
-  if (toks.length) {
-    var ex = r.extra || {};
-    var hay = [r.type, r.tambon, r.amphoe, r.moo ? 'หมู่ ' + r.moo : '', r.moo, r.village, ex.code, ex.wellType, ex.project, ex.year]
-      .map(function(v){ return v == null ? '' : String(v); }).join(' ').toLowerCase();
-    for (var i = 0; i < toks.length; i++) if (hay.indexOf(toks[i]) < 0) return false;
+  if (execFilter.status || execFilter.problem || crossFilter.problem) {
+    if (!isInspectedAgency(r)) return false;
+    if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
+    if (!execStatusProblemPass(r)) return false;
   }
-  return true;
+  return agencyQueryMatch(r);
 }
 function getAgencyData() {
   return AGENCY_ALL.filter(agencyPass);
@@ -2829,9 +2843,12 @@ function legendItem(color,label,count,pct,border){
 function buildMapLegend(data, planData, agData){
   const plans=Array.isArray(planData)?planData:[];
   const ags=Array.isArray(agData)?agData:[];
+  const inspectedAg=ags.filter(isInspectedAgency);
+  const statusData=inspectedAg.length?data.concat(inspectedAg):data;
   const allTypesData=ags.length?data.concat(ags):data;
-  const n=data.length, nTotal=n+ags.length;
+  const n=data.length, nTotal=n+ags.length, nStatus=statusData.length;
   const pct=a=>n?(a/n*100).toFixed(0):'0';
+  const pctStatus=a=>nStatus?(a/nStatus*100).toFixed(0):'0';
   const pctTotal=a=>nTotal?(a/nTotal*100).toFixed(0):'0';
   let html=''; let any=false;
   const head=t=>{ html+=`<div class="legend-head" style="font-size:11px;font-weight:800;color:#0d47a1;margin:${any?'6px':'0'} 0 1px;">${t}</div>`; any=true; };
@@ -2842,8 +2859,8 @@ function buildMapLegend(data, planData, agData){
   }
   if(mapState.statusEnabled){
     head('สถานะการใช้งาน'+(mapState.structureEnabled?' (ตัวกรอง)':' (สีของจุด)'));
-    const nOk=data.filter(isUsable).length, nDmg=data.filter(isDamaged).length, nOther=Math.max(0,n-nOk-nDmg);
-    html+=legendItem('#2e7d32','ใช้งานได้',nOk,pct(nOk))+legendItem('#c62828','มีปัญหา/ชำรุด',nDmg,pct(nDmg),'#ff0000')+(nOther>0?legendItem('#9e9e9e','ไม่ระบุ',nOther,pct(nOther)):'');
+    const nOk=statusData.filter(isUsable).length, nDmg=statusData.filter(isDamaged).length, nOther=Math.max(0,nStatus-nOk-nDmg);
+    html+=legendItem('#2e7d32','ใช้งานได้',nOk,pctStatus(nOk))+legendItem('#c62828','มีปัญหา/ชำรุด',nDmg,pctStatus(nDmg),'#ff0000')+(nOther>0?legendItem('#9e9e9e','ไม่ระบุ',nOther,pctStatus(nOther)):'');
   }
   if(mapState.structureEnabled){
     head('สถานะโครงสร้าง (สีของจุด)');
@@ -2861,8 +2878,8 @@ function buildMapLegend(data, planData, agData){
   }
   if(mapState.problemEnabled){
     head('ตัวกรองปัญหาที่พบเจอ');
-    const usedTags=PROBLEM_FILTER_TAGS.filter(t=>data.some(r=>r.problem&&r.problem.includes(t)));
-    html+=usedTags.map(t=>{const c=data.filter(r=>r.problem&&r.problem.includes(t)).length;return legendItem('#e65100',t,c,pct(c));}).join('')||'<span style="grid-column:1/-1;font-size:11.5px;color:#9ab;">ไม่พบข้อมูล</span>';
+    const usedTags=PROBLEM_FILTER_TAGS.filter(t=>statusData.some(r=>r.problem&&r.problem.includes(t)));
+    html+=usedTags.map(t=>{const c=statusData.filter(r=>r.problem&&r.problem.includes(t)).length;return legendItem('#e65100',t,c,pctStatus(c));}).join('')||'<span style="grid-column:1/-1;font-size:11.5px;color:#9ab;">ไม่พบข้อมูล</span>';
   }
   if(mapState.sizeByVolume){
     head('ขนาดจุด = ระดับปริมาตรน้ำ');
@@ -2895,10 +2912,11 @@ function buildAgencyPopup(r){
   const latTxt=Number(r.lat).toFixed(5), lngTxt=Number(r.lng).toFixed(5);
   const gmapUrl=`https://www.google.com/maps?q=${latTxt},${lngTxt}&z=17`;
   const val=v=>(v==null||v===''?'-':escHtml(v));
-  let title, srcLabel;
+  const clean=v=>(v==null?'':String(v).trim());
+  let defaultTitle, srcLabel;
   const rows=[];
   if(r.layer==='wells'){
-    title=ex.code?('บ่อบาดาล '+escHtml(ex.code)):'บ่อบาดาล';
+    defaultTitle=ex.code?('บ่อบาดาล '+ex.code):'บ่อบาดาล';
     srcLabel='ที่มา: กรมทรัพยากรน้ำบาดาล';
     if(ex.wellType) rows.push(`<div>🏷️ ประเภท: ${escHtml(ex.wellType)}</div>`);
     const loc=[r.village?'บ้าน'+escHtml(r.village):'',r.moo?'หมู่ที่ '+escHtml(r.moo):''].filter(Boolean).join(' ');
@@ -2907,23 +2925,38 @@ function buildAgencyPopup(r){
     rows.push(`<div>💧 สูบน้ำได้: ${val(ex.yield)}${ex.yield!=null?' ลบ.ม./ชม.':''}</div>`);
     rows.push(`<div>📉 เจอน้ำที่ความลึก: ${val(ex.static)}${ex.static!=null?' ม.':''}</div>`);
   }else if(r.layer==='dams'){
-    title=r.village?('ฝายชะลอน้ำ บ้าน'+escHtml(r.village)):'ฝายชะลอน้ำ';
+    defaultTitle=r.village?('ฝายชะลอน้ำ บ้าน'+r.village):'ฝายชะลอน้ำ';
     srcLabel='ที่มา: กรมพัฒนาที่ดิน';
     if(ex.year!=null&&ex.year!=='') rows.push(`<div>📅 ปี พ.ศ. ${escHtml(ex.year)}</div>`);
     if(ex.project) rows.push(`<div>📋 ${escHtml(ex.project)}</div>`);
     const loc=[r.village?'บ้าน'+escHtml(r.village):'',r.moo?'หมู่ที่ '+escHtml(r.moo):''].filter(Boolean).join(' ');
     if(loc) rows.push(`<div>🏠 ${loc}</div>`);
   }else{
-    title=r.moo?('บ่อจิ๋ว หมู่ที่ '+escHtml(r.moo)):'บ่อจิ๋ว';
+    defaultTitle=r.moo?('บ่อจิ๋ว หมู่ที่ '+r.moo):'บ่อจิ๋ว';
     srcLabel='ที่มา: กรมพัฒนาที่ดิน';
     if(ex.year!=null&&ex.year!=='') rows.push(`<div>📅 ปี พ.ศ. ${escHtml(ex.year)}</div>`);
     if(r.moo) rows.push(`<div>🏠 หมู่ที่ ${escHtml(r.moo)}</div>`);
   }
+  const titleRaw=clean(r.name)||defaultTitle;
+  const title=escHtml(titleRaw);
+  const probStr=clean(r.problem);
+  const dmgTags=isDamaged(r)?probStr.split(',').filter(p=>DAMAGE_KEYWORDS.some(k=>p.includes(k))).map(p=>p.trim()).filter(Boolean).join(', '):'';
+  const damageBadge=dmgTags?`<div class="popup-damage-badge">⚠️ ${escHtml(dmgTags)}</div>`:'';
+  if(probStr) rows.push(`<div>🔍 สถานะ: ${escHtml(probStr)}</div>`);
+  const ownerStr=clean(r.owner);
+  if(ownerStr) rows.push(`<div>👤 ${escHtml(ownerStr)}</div>`);
+  const structStr=clean(r.structureStatus);
+  if(structStr) rows.push(`<div>🏗️ สถานะโครงสร้าง: ${escHtml(structStr)}</div>`);
+  const noteStr=clean(r.note);
+  if(noteStr) rows.push(`<div>📝 ${escHtml(noteStr)}</div>`);
+  const imgRaw=clean(r.imglink);
+  const imgHref=(imgRaw&&/^https?:\/\//i.test(imgRaw))?imgRaw:'';
+  if(imgHref) rows.push(`<div><a href="${escHtml(imgHref)}" target="_blank" rel="noopener" style="color:#0d47a1;font-weight:600;text-decoration:underline;">🖼️ ดูรูปภาพ</a></div>`);
   const subParts=[typeIcon(r.type)+' '+escHtml(r.type)];
   if(r.tambon) subParts.push('ต.'+escHtml(r.tambon));
   if(r.amphoe) subParts.push('อ.'+escHtml(r.amphoe));
-  const appleUrl=`https://maps.apple.com/?ll=${latTxt},${lngTxt}&q=${encodeURIComponent(title)}`;
-  return `<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${title}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${subParts.join(' · ')}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${srcLabel}</div><div style="font-size:12px;color:#333;line-height:1.8;margin:6px 0;">${rows.join('')}<div style="color:#999;font-size:11px;">📍 ${latTxt}, ${lngTxt}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`;
+  const appleUrl=`https://maps.apple.com/?ll=${latTxt},${lngTxt}&q=${encodeURIComponent(titleRaw)}`;
+  return `<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#0d47a1;font-size:14px;">${title}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${subParts.join(' · ')}</div><div style="color:#546e7a;font-size:11px;margin-top:2px;">🏛️ ${srcLabel}</div>${damageBadge}<div style="font-size:12px;color:#333;line-height:1.8;margin:6px 0;">${rows.join('')}<div style="color:#999;font-size:11px;">📍 ${latTxt}, ${lngTxt}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`;
 }
 function renderMap(data){
   if(!mapInited)initMap();
@@ -3230,6 +3263,9 @@ function runBuildExec(){
   var EDATA   = getExecData();
   var N       = EDATA.length;
   var AG      = getAgencyData();
+  var INSPECTED_AG = AG.filter(isInspectedAgency);
+  var STAT_DATA = INSPECTED_AG.length ? EDATA.concat(INSPECTED_AG) : EDATA;
+  var STAT_N  = STAT_DATA.length;
   var ALL_EXEC = EDATA.concat(AG);
   var N_ALL   = ALL_EXEC.length;
   var gC      = '#e1e0d9', tC = '#5a7080';
@@ -3240,6 +3276,9 @@ function runBuildExec(){
   var MAIN_TB   = availableProvinceTambonsForExec();
   // Survey-only sections (problem rates, comparison table, volume, usable/damaged drill-downs) list only tambons with survey data.
   var SURVEY_TB = availableTambonsForExec();
+  function recTb(r){ return (r&&r.source)?agencyTambonKey(r):(r&&r.tambon); }
+  var STAT_TB   = SURVEY_TB.slice();
+  INSPECTED_AG.forEach(function(r){ var tb=recTb(r); if(tb&&STAT_TB.indexOf(tb)<0) STAT_TB.push(tb); });
   var TYPES_O   = ['สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)','ฝาย','ห้วย/คลอง','บ่อน้ำตื้น/บ่อตอก/บ่อวง','ประตูน้ำ','บ่อบาดาล','รางส่งน้ำ/ท่อส่งน้ำ','อ่างเก็บน้ำ','อ่างเก็บน้ำ/ ถังเก็บน้ำ','สถานีสูบน้ำไฟฟ้า','ลำน้ำ/แม่น้ำ','บ่อน้ำ (ตามธรรมชาติ)','ฝายชะลอน้ำ','บ่อจิ๋ว'];
   var BAR_C     = ['#1565c0','#00838f','#e65100','#2e7d32','#6a1b9a','#c62828','#0277bd','#558b2f','#bf360c','#4e342e','#37474f','#f9a825','#65a30d','#db2777'];
   var PROB_T    = ['ใช้งานได้','วัชพืชปกคลุม','น้ำตื้นเขิน','ชำรุด','ไม่มีน้ำ/แห้งแล้ง','น้ำมีสี','น้ำเน่าเสีย','น้ำมีกลิ่น'];
@@ -3276,15 +3315,15 @@ function runBuildExec(){
   if(cfEl) cfEl.textContent = 'แสดงผล '+fmtN(N_ALL)+' รายการ';
 
   // ─── KPI ───────────────────────────────────────────
-  var totalDam  = EDATA.filter(dam).length;
-  var totalOk   = EDATA.filter(ok).length;
-  var totalWeed = EDATA.filter(weed).length;
-  var totalShal = EDATA.filter(shal).length;
+  var totalDam  = STAT_DATA.filter(dam).length;
+  var totalOk   = STAT_DATA.filter(ok).length;
+  var totalWeed = STAT_DATA.filter(weed).length;
+  var totalShal = STAT_DATA.filter(shal).length;
   var totalVol  = EDATA.reduce(function(s,r){return s+vol(r);},0);
   var totalNoImg= EDATA.filter(function(r){return !r.imglink;}).length;
   var totalNoCoord=EDATA.filter(function(r){return !r.lat;}).length;
-  var usableRate= N ? (totalOk/N*100).toFixed(1) : '0';
-  var damRate   = N ? (totalDam/N*100).toFixed(1): '0';
+  var usableRate= STAT_N ? (totalOk/STAT_N*100).toFixed(1) : '0';
+  var damRate   = STAT_N ? (totalDam/STAT_N*100).toFixed(1): '0';
   var avgVol    = EDATA.filter(function(r){return vol(r)>0;}).length ? Math.round(totalVol/EDATA.filter(function(r){return vol(r)>0;}).length) : 0;
   var efCountEl = document.getElementById('efCount');
   var isFiltered = execFilter.district||execFilter.authority||execFilter.tambon||execFilter.type||execFilter.q||execFilter.status||execFilter.problem||crossFilter.type||crossFilter.tambon||crossFilter.problem;
@@ -3320,7 +3359,7 @@ function runBuildExec(){
   var nDams  = AG.filter(function(r){return r.layer==='dams';}).length;
   var nPonds = AG.filter(function(r){return r.layer==='ponds';}).length;
   var totalSubline = 'สำรวจ '+fmtN(N)+' · บาดาล '+fmtN(nWells)+' · ฝาย '+fmtN(nDams)+' · บ่อจิ๋ว '+fmtN(nPonds);
-  var surveySuffix = ' · จากข้อมูลสำรวจ '+fmtN(N)+' แห่ง';
+  var surveySuffix = INSPECTED_AG.length ? (' · จาก '+fmtN(STAT_N)+' แห่งที่มีผลสำรวจ') : (' · จากข้อมูลสำรวจ '+fmtN(N)+' แห่ง');
 
   var openKpi = window.__openKpiKey || '';
   var hintByKey = {types:'ตามประเภท',tambon:'ตามตำบล',problemcount:'ตามประเภทปัญหา'};
@@ -3367,17 +3406,17 @@ function runBuildExec(){
       });
     } else if (openKpi==='problemcount') {
       rows = DAMAGE_KW.map(function(p){
-        var tn = EDATA.filter(function(r){return r.problem&&r.problem.includes(p);}).length;
+        var tn = STAT_DATA.filter(function(r){return r.problem&&r.problem.includes(p);}).length;
         return {key:p,val:tn,sub:fmtN(tn)+' แห่ง',tn:tn};
       });
     } else {
-      rows = ((openKpi==='total'||openKpi==='tambon') ? MAIN_TB : SURVEY_TB).map(function(tb){
+      rows = ((openKpi==='total'||openKpi==='tambon') ? MAIN_TB : (openKpi==='volume' ? SURVEY_TB : STAT_TB)).map(function(tb){
         if(openKpi==='total'||openKpi==='tambon'){
           var allArr = ALL_EXEC.filter(function(r){ return (r.source ? agencyTambonKey(r) : r.tambon)===tb; });
           var tnAll = allArr.length;
           return {key:tb,val:tnAll,sub:fmtN(tnAll)+' แห่ง',tn:tnAll};
         }
-        var arr = EDATA.filter(function(r){ return r.tambon===tb; });
+        var arr = (openKpi==='volume' ? EDATA : STAT_DATA).filter(function(r){ return recTb(r)===tb; });
         var tn = arr.length, val=0, sub='';
         if(openKpi==='usable'){ var okN=arr.filter(ok).length; val= tn? (okN/tn*100):0; sub=fmtN(okN)+'/'+fmtN(tn)+' แห่ง ('+val.toFixed(0)+'%)'; }
         else if(openKpi==='damaged'){ var dN=arr.filter(dam).length; val= tn? (dN/tn*100):0; sub=fmtN(dN)+'/'+fmtN(tn)+' แห่ง ('+val.toFixed(0)+'%)'; }
@@ -3456,7 +3495,7 @@ function runBuildExec(){
 
   // ─── BASE: PROBLEM BAR ─────────────────────────────
   destroyExecChart('c_base_problem');
-  var probCnt   = PROB_T.map(function(t){return EDATA.filter(function(r){return r.problem&&r.problem.includes(t);}).length;});
+  var probCnt   = PROB_T.map(function(t){return STAT_DATA.filter(function(r){return r.problem&&r.problem.includes(t);}).length;});
   var probColors= PROB_T.map(function(t,i){return t===crossFilter.problem?PROB_C[i]:crossFilter.problem?PROB_C[i]+'44':PROB_C[i];});
   new Chart('c_base_problem',{type:'bar',data:{labels:PROB_T,datasets:[{data:probCnt,backgroundColor:probColors,borderRadius:5,maxBarThickness:28}]},
     options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},
@@ -3480,7 +3519,7 @@ function runBuildExec(){
   // คลิกชิ้นกราฟเพื่อกรองข้อมูลทั้งแดชบอร์ด (ใช้กลไก crossFilter.problem เดียวกับกราฟอื่นๆ) — เดิมกราฟนี้ไม่มี onClick เลยจึงคลิกแล้วไม่มีอะไรเกิดขึ้น
   // ชิ้น "ชำรุด/มีปัญหา" (nOtherDam) เป็นยอดรวมจากหลายแท็กปัญหาพร้อมกัน จึงใช้แท็ก "ชำรุด" (แท็กหลัก/พบบ่อยที่สุดในกลุ่มนี้) เป็นตัวแทนตอนกรอง ให้สอดคล้องกับกลไกกรองทีละแท็กเดียวที่ใช้อยู่ทั้งระบบ
   destroyExecChart('c_status_pie');
-  var nOtherDam = EDATA.filter(function(r){return dam(r)&&!weed(r)&&!shal(r);}).length;
+  var nOtherDam = STAT_DATA.filter(function(r){return dam(r)&&!weed(r)&&!shal(r);}).length;
   var pieTags=['ใช้งานได้','ชำรุด','วัชพืชปกคลุม','น้ำตื้นเขิน'];
   var pieBaseColors=['#2e7d32','#c62828','#e65100','#1565c0'];
   var pieColors=pieBaseColors.map(function(c,i){return crossFilter.problem===pieTags[i]?c:(crossFilter.problem?c+'44':c);});
@@ -3490,7 +3529,7 @@ function runBuildExec(){
   },options:{responsive:true,maintainAspectRatio:false,
     onClick:function(e,els){ if(els.length){ setCrossFilter('problem',pieTags[els[0].index]); } },
     plugins:{legend:{display:false},
-    tooltip:{callbacks:{label:function(d){return d.label+': '+fmtN(d.raw)+' ('+( N?( d.raw/N*100).toFixed(1):'0')+'%)';}}}}}});
+    tooltip:{callbacks:{label:function(d){return d.label+': '+fmtN(d.raw)+' ('+( STAT_N?( d.raw/STAT_N*100).toFixed(1):'0')+'%)';}}}}}});
   document.getElementById('pie_legend').innerHTML=
     [['#2e7d32','ใช้งานได้',totalOk,pieTags[0]],['#c62828','ชำรุด',nOtherDam,pieTags[1]],['#e65100','วัชพืช',totalWeed,pieTags[2]],['#1565c0','ตื้นเขิน',totalShal,pieTags[3]]]
     .map(function(a){var isActive=crossFilter.problem===a[3];return'<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px;cursor:pointer;'+(isActive?'font-weight:800;text-decoration:underline;':'')+'" onclick="setCrossFilter(\'problem\',\''+a[3]+'\')"><span style="width:9px;height:9px;background:'+a[0]+';border-radius:2px;flex:none;"></span>'+a[1]+' '+fmtN(a[2])+'</span>';}).join('');
@@ -3502,7 +3541,7 @@ function runBuildExec(){
   function hasPhoto(d){ return photoLinks(d&&d.imglink).length>0; }
   // ใช้ข้อมูลที่กรองด้วย "ประเภท/ปัญหา" เท่านั้น (ไม่กรองด้วยตำบล) เพื่อให้ยังเปรียบเทียบครบทั้ง 10 ตำบลได้เสมอ
   // แม้ผู้ใช้จะคลิกเลือกตำบลใดตำบลหนึ่งอยู่ก็ตาม — ตำบลที่ถูกเลือกจะถูกไฮไลต์แทนการยุบแท่งอื่นให้เป็นศูนย์
-  var RISK_BASE = RAW.filter(function(r) {
+  var RISK_SURVEY_BASE = RAW.filter(function(r) {
     if (execFilter.type   && r.type   !== execFilter.type)   return false;
     if (crossFilter.type    && r.type    !== crossFilter.type)    return false;
     if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
@@ -3511,13 +3550,25 @@ function runBuildExec(){
     if (!execExtraPass(r)) return false;
     return true;
   });
-  var RISK_TOTAL_VOL = RISK_BASE.reduce(function(s,r){return s+vol(r);},0);
+  var RISK_AG_BASE = AGENCY_ALL.filter(function(r) {
+    if (!isInspectedAgency(r)) return false;
+    if (execFilter.type && r.type !== execFilter.type) return false;
+    if (crossFilter.type && r.type !== crossFilter.type) return false;
+    if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
+    if (!agencyMatchesScope(r, execFilter.district, execFilter.authority)) return false;
+    if (!execStatusProblemPass(r)) return false;
+    return agencyQueryMatch(r);
+  });
+  var RISK_BASE = RISK_AG_BASE.length ? RISK_SURVEY_BASE.concat(RISK_AG_BASE) : RISK_SURVEY_BASE;
+  var RISK_TOTAL_VOL = RISK_SURVEY_BASE.reduce(function(s,r){return s+vol(r);},0);
   var selectedTambon = crossFilter.tambon || execFilter.tambon || '';
 
   var PROV_N=RISK_BASE.length, PROV_NP=RISK_BASE.filter(hasProb).length, PROV_AVG=PROV_N?PROV_NP/PROV_N*100:0;
-  var tbStats = SURVEY_TB.map(function(tb){
-    var sub=RISK_BASE.filter(function(r){return r.tambon===tb;});
-    var n=sub.length,nd=sub.filter(riskFail).length,nu=sub.filter(ok).length,nw=sub.filter(weed).length,ns=sub.filter(shal).length,nq=sub.filter(riskQual).length,v=sub.reduce(function(s,r){return s+vol(r);},0);
+  var RISK_TB = SURVEY_TB.slice();
+  RISK_AG_BASE.forEach(function(r){ var tb=recTb(r); if(tb&&RISK_TB.indexOf(tb)<0) RISK_TB.push(tb); });
+  var tbStats = RISK_TB.map(function(tb){
+    var sub=RISK_BASE.filter(function(r){return recTb(r)===tb;});
+    var n=sub.length,nd=sub.filter(riskFail).length,nu=sub.filter(ok).length,nw=sub.filter(weed).length,ns=sub.filter(shal).length,nq=sub.filter(riskQual).length,v=sub.reduce(function(s,r){return s+(r.source?0:vol(r));},0);
     // % แหล่งน้ำที่มีปัญหาอย่างน้อย 1 ข้อ (นับตรง ไม่ถ่วงน้ำหนัก)
     var np=sub.filter(hasProb).length;
     var rs=n?Math.round(np/n*1000)/10:0;
@@ -3554,7 +3605,7 @@ function runBuildExec(){
     if(!t||!t.n){ body.innerHTML='<div style="font-size:12px;color:#9aabb0;padding:24px 6px;text-align:center;">ไม่มีข้อมูลแหล่งน้ำในตำบลนี้ตามตัวกรองปัจจุบัน</div>'; return; }
     var damPct=t.pct, qualPct=t.n?t.nq/t.n*100:0, weedPct=t.n?t.nw/t.n*100:0, shalPct=t.n?t.ns/t.n*100:0;
     var damC=damPct, qualC=qualPct, weedC=weedPct, shalC=shalPct;
-    var tbSites=RISK_BASE.filter(function(r){return r.tambon===tb;});
+    var tbSites=RISK_BASE.filter(function(r){return recTb(r)===tb;});
     var factors=[
       {key:'dam',label:'แหล่งน้ำชำรุด/ไม่มีน้ำ/ขาดแคลน',pct:damPct,contrib:damC,n:t.nd,color:'#c62828',action:'ควรเร่งซ่อมแซมหรือจัดหาแหล่งน้ำทดแทน',test:riskFail},
       {key:'qual',label:'คุณภาพน้ำมีปัญหา (สี/กลิ่น/เน่าเสีย/เค็ม)',pct:qualPct,contrib:qualC,n:t.nq,color:'#7c5cd6',action:'ควรตรวจสอบคุณภาพน้ำและวางแผนปรับปรุง',test:riskQual},
@@ -3563,7 +3614,7 @@ function runBuildExec(){
     ].sort(function(a,b){return b.contrib-a.contrib;});
     var topFactor=factors[0];
     var h='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">'
-      +'<div style="font-size:12px;font-weight:800;color:'+rC(t.rs)+';">📍 ตำบล'+tb+' — แหล่งน้ำมีปัญหา <span style="font-size:14px;">'+t.rs.toFixed(1)+'%</span> <span style="background:'+rC(t.rs)+'22;color:'+rC(t.rs)+';padding:1px 7px;border-radius:5px;font-size:10.5px;">'+rL(t.rs)+'</span></div>'
+      +'<div style="font-size:12px;font-weight:800;color:'+rC(t.rs)+';">📍 ตำบล'+escHtml(tb)+' — แหล่งน้ำมีปัญหา <span style="font-size:14px;">'+t.rs.toFixed(1)+'%</span> <span style="background:'+rC(t.rs)+'22;color:'+rC(t.rs)+';padding:1px 7px;border-radius:5px;font-size:10.5px;">'+rL(t.rs)+'</span></div>'
       +'<span style="font-size:10px;color:#1565c0;font-weight:700;cursor:pointer;text-decoration:underline;white-space:nowrap;" onclick="setCrossFilter(\'tambon\',\''+tb+'\')">✕ ปิด</span>'
       +'</div>'
       +'<div style="font-size:10.5px;color:#5a7080;margin-bottom:8px;">จากแหล่งน้ำทั้งหมด '+fmtN(t.n)+' แห่งในตำบลนี้ (มีปัญหา '+fmtN(t.np)+' แห่ง) เรียงจากปัญหาที่พบมากไปน้อย — คลิกแต่ละปัญหาเพื่อดูรายชื่อสถานที่:</div>';
@@ -3579,18 +3630,19 @@ function runBuildExec(){
         +'<div style="height:8px;background:#eef2f7;border-radius:3px;overflow:hidden;"><div style="width:'+Math.min(100,f.pct)+'%;height:100%;background:'+f.color+';border-radius:3px;"></div></div>';
       if(isOpenF){
         var flist=tbSites.filter(f.test);
-        var idsStr='['+flist.map(function(r){return r.id;}).join(',')+']';
+        var idsAttr=JSON.stringify(flist.map(function(r){return r.id;})).replace(/"/g,'&quot;');
         h+='<div style="margin-top:7px;padding-top:6px;border-top:1px dashed #e3eaf1;" onclick="event.stopPropagation();">';
         flist.slice(0,5).forEach(function(r){
           var loc=[r.village?(r.village+(r.moo?' ม.'+r.moo:'')):(r.moo?'ม.'+r.moo:'')].filter(Boolean).join(' · ');
-          var thumb = hasPhoto(r)
+          var thumb = (!r.source && hasPhoto(r))
             ? '<img src="'+photoLinks(r.imglink)[0]+'" loading="lazy" style="width:36px;height:36px;object-fit:cover;border-radius:6px;flex:none;background:#eef;" onerror="this.style.display=\'none\'">'
             : '<div style="width:36px;height:36px;border-radius:6px;flex:none;background:#eef0f4;display:flex;align-items:center;justify-content:center;color:#aaa;font-size:8px;">ไม่มีรูป</div>';
-          h+='<div style="display:flex;gap:7px;align-items:center;padding:4px 2px;border-bottom:1px dashed #eef2f7;cursor:pointer;" onclick="showSiteCard('+r.id+','+idsStr+')">'
+          var idArg=JSON.stringify(r.id).replace(/"/g,'&quot;');
+          h+='<div style="display:flex;gap:7px;align-items:center;padding:4px 2px;border-bottom:1px dashed #eef2f7;cursor:pointer;" onclick="showSiteCard('+idArg+','+idsAttr+')">'
             +thumb
             +'<div style="flex:1;min-width:0;">'
-            +'<div style="font-size:11px;font-weight:700;color:#1a2d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(r.name||'(ไม่ระบุชื่อ)')+'</div>'
-            +'<div style="font-size:10px;color:#5a7080;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+(loc||'-')+(r.owner?' · '+r.owner:'')+'</div>'
+            +'<div style="font-size:11px;font-weight:700;color:#1a2d3d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+escHtml(r.name||'(ไม่ระบุชื่อ)')+'</div>'
+            +'<div style="font-size:10px;color:#5a7080;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+escHtml(loc||'-')+(r.owner?' · '+escHtml(r.owner):'')+'</div>'
             +'</div>'
             +'<span style="flex:none;color:#90a4ae;font-size:13px;">›</span>'
             +'</div>';
@@ -3616,13 +3668,13 @@ function runBuildExec(){
   var LVLRANK={'MEDIUM':1,'HIGH':2};
   // จัดกลุ่มด้วยการเทียบ "ค่าเฉลี่ยทั้งจังหวัด" ที่คำนวณจากข้อมูล (ไม่ใช้เกณฑ์ตายตัว): สูงกว่าค่าเฉลี่ย = HIGH, ไม่เกินค่าเฉลี่ย = MEDIUM
   function vsAvg(v,avg){ return v>avg?'HIGH':'MEDIUM'; }
-  var provDamPct=N?EDATA.filter(dam).length/N*100:0;
-  var provOkPct=N?EDATA.filter(ok).length/N*100:0;
+  var provDamPct=STAT_N?STAT_DATA.filter(dam).length/STAT_N*100:0;
+  var provOkPct=STAT_N?STAT_DATA.filter(ok).length/STAT_N*100:0;
   var TIER_LABEL_SHORT={HIGH:'สูงกว่าค่าเฉลี่ย'+SCOPE_UNIT+'',MEDIUM:'ไม่เกินค่าเฉลี่ย'+SCOPE_UNIT+''};
   var policies=[];
-  var allTypes2=[...new Set(EDATA.map(function(r){return r.type;}).filter(Boolean))];
+  var allTypes2=[...new Set(STAT_DATA.map(function(r){return r.type;}).filter(Boolean))];
   var typeStats2=allTypes2.map(function(ty){
-    var sub=EDATA.filter(function(r){return r.type===ty;});
+    var sub=STAT_DATA.filter(function(r){return r.type===ty;});
     var n=sub.length,nd=sub.filter(dam).length,nu=sub.filter(ok).length;
     return{ty:ty,n:n,nd:nd,nu:nu,dmgPct:n?nd/n*100:0,okPct:n?nu/n*100:0};
   });
@@ -3642,8 +3694,8 @@ function runBuildExec(){
         meta:['ค่าเฉลี่ย'+SCOPE_UNIT+' '+PROV_AVG.toFixed(1)+'%','ระดับพื้นที่ทั้งตำบล'],score:t.rs,count:t.np,filter:function(){setCrossFilter('tambon',t.tb);},tambon:t.tb});
   });
   // 3) ปัญหาที่พบทั่วจังหวัด: วัชพืช / ตื้นเขิน
-  var weedTotal=EDATA.filter(weed).length,shalTotal=EDATA.filter(shal).length;
-  var weedPct=N?weedTotal/N*100:0, shalPct=N?shalTotal/N*100:0;
+  var weedTotal=STAT_DATA.filter(weed).length,shalTotal=STAT_DATA.filter(shal).length;
+  var weedPct=STAT_N?weedTotal/STAT_N*100:0, shalPct=STAT_N?shalTotal/STAT_N*100:0;
   if(weedTotal>0) policies.push({lvl:'STRATEGIC',icon:'🌿',tag:'วัชพืชปกคลุม '+fmtN(weedTotal)+' แห่ง',
       body:weedPct.toFixed(1)+'% ของแหล่งน้ำในข้อมูลที่เลือก — วัชพืชลดพื้นที่เก็บน้ำและบังแสง',
       meta:['นับจากข้อมูลปัญหาที่ระบุ','บำรุงรักษา'],score:weedPct,count:weedTotal,problem:'วัชพืชปกคลุม',filter:function(){setCrossFilter('problem','วัชพืชปกคลุม');}});
@@ -3657,8 +3709,8 @@ function runBuildExec(){
     body:(topVTb.v/totalVolAll*100).toFixed(0)+'% ของปริมาตรน้ำรวมอยู่ในตำบลนี้ ('+fmtN(topVTb.n)+' แห่ง)',
     meta:['สัดส่วนปริมาตรจริงจากข้อมูล','การกระจายน้ำเชิงพื้นที่'],score:Math.round(topVTb.v/totalVolAll*100),count:topVTb.n,tambon:topVTb.tb,detailMode:'topvol',filter:function(){setCrossFilter('tambon',topVTb.tb);}});
   // 5) คุณภาพน้ำ
-  var wqTotal=EDATA.filter(function(r){return r.problem&&['น้ำมีสี','น้ำเน่าเสีย','น้ำมีกลิ่น','น้ำเค็ม'].some(function(k){return r.problem.includes(k);});}).length;
-  var wqPct=N?wqTotal/N*100:0;
+  var wqTotal=STAT_DATA.filter(function(r){return r.problem&&['น้ำมีสี','น้ำเน่าเสีย','น้ำมีกลิ่น','น้ำเค็ม'].some(function(k){return r.problem.includes(k);});}).length;
+  var wqPct=STAT_N?wqTotal/STAT_N*100:0;
   if(wqTotal>0) policies.push({lvl:'STRATEGIC',icon:'🧪',tag:'คุณภาพน้ำมีปัญหา '+fmtN(wqTotal)+' แห่ง',
     body:wqPct.toFixed(1)+'% ของแหล่งน้ำในข้อมูลที่เลือก — มีสี กลิ่น เน่าเสีย หรือเค็ม',
     meta:['นับจากข้อมูลปัญหาที่ระบุ','คุณภาพน้ำ'],score:wqPct,count:wqTotal,problem:'น้ำเน่าเสีย',detailMode:'quality',filter:function(){setCrossFilter('problem','น้ำเน่าเสีย');}});
@@ -3677,13 +3729,13 @@ function runBuildExec(){
   // ── สร้างรายการสถานที่ (detail) ของแต่ละประเด็น ──
   var QUALITY_KW=['น้ำมีสี','น้ำเน่าเสีย','น้ำมีกลิ่น','น้ำเค็ม'];
   policies.forEach(function(p){
-    if(p.detailMode==='quality'){ p.detail=EDATA.filter(function(r){return r.problem&&QUALITY_KW.some(function(k){return r.problem.includes(k);});}); }
+    if(p.detailMode==='quality'){ p.detail=STAT_DATA.filter(function(r){return r.problem&&QUALITY_KW.some(function(k){return r.problem.includes(k);});}); }
     else if(p.detailMode==='topvol'){ p.detail=EDATA.filter(function(r){return r.tambon===p.tambon;}).slice().sort(function(a,b){return vol(b)-vol(a);}).slice(0,20); }
-    else if(p.detailMode==='good'){ p.detail=EDATA.filter(function(r){return r.tambon===p.tambon&&ok(r);}); }
-    else if(p.type){ p.detail=EDATA.filter(function(r){return r.type===p.type&&dam(r);}); }
-    else if(p.tambon&&p.lvl==='CRITICAL'){ p.detail=EDATA.filter(function(r){return r.tambon===p.tambon&&dam(r);}); }
-    else if(p.tambon){ p.detail=EDATA.filter(function(r){return r.tambon===p.tambon&&hasProb(r);}); }
-    else if(p.problem){ p.detail=EDATA.filter(function(r){return r.problem&&r.problem.includes(p.problem);}); }
+    else if(p.detailMode==='good'){ p.detail=STAT_DATA.filter(function(r){return recTb(r)===p.tambon&&ok(r);}); }
+    else if(p.type){ p.detail=STAT_DATA.filter(function(r){return r.type===p.type&&dam(r);}); }
+    else if(p.tambon&&p.lvl==='CRITICAL'){ p.detail=STAT_DATA.filter(function(r){return recTb(r)===p.tambon&&dam(r);}); }
+    else if(p.tambon){ p.detail=STAT_DATA.filter(function(r){return recTb(r)===p.tambon&&hasProb(r);}); }
+    else if(p.problem){ p.detail=STAT_DATA.filter(function(r){return r.problem&&r.problem.includes(p.problem);}); }
     else p.detail=[];
   });
 
@@ -3713,7 +3765,7 @@ function runBuildExec(){
     var withPhoto=d.filter(hasPhoto).length;
     p.photoPct=d.length?Math.round(withPhoto/d.length*100):null;
     // จำนวนตำบลที่เกี่ยวข้อง (สำหรับประเด็นที่ไม่ได้ผูกกับตำบลเดียว เช่น วัชพืช/ตื้นเขิน/ประเภทชำรุด)
-    p.tambonSet=[...new Set(d.map(function(r){return r.tambon;}).filter(Boolean))];
+    p.tambonSet=[...new Set(d.map(function(r){return recTb(r);}).filter(Boolean))];
     // เดดไลน์เป็นวันที่จริง (คำนวณจากวันนี้ + จำนวนวันที่ระบุใน meta)
     var days=null; // ไม่กำหนดเดดไลน์เอง
     if(days!==null){
@@ -3739,7 +3791,8 @@ function runBuildExec(){
   // เมื่อกรองเฉพาะตำบลเดียว (selectedTambon) N จะลดลงเหลือ 2 แทน 5 เพราะข้อมูลในตำบลเดียวมีน้อยกว่าระดับจังหวัดอยู่แล้ว ถ้ายังคงเกณฑ์ 5 ไว้ ส่วนใหญ่จะไม่เหลือแท่งให้ดูเลย
   function fmtVolShort(x){ return x>=1e6?(x/1e6).toFixed(1)+' ล้าน':Math.round(x).toLocaleString('th-TH'); }
   var effMinSites = 1;
-  var typeStats3=allTypes2.map(function(ty){
+  var allSurveyTypes=[...new Set(EDATA.map(function(r){return r.type;}).filter(Boolean))];
+  var typeStats3=allSurveyTypes.map(function(ty){
     var sub=EDATA.filter(function(r){return r.type===ty;});
     var n=sub.length,v=sub.reduce(function(s,r){return s+vol(r);},0);
     return{ty:ty,n:n,v:v,avg:n?v/n:0};
@@ -3834,7 +3887,7 @@ function runBuildExec(){
     var cf=p.tambon?'tambon':p.type?'type':'problem';
     var cv=p.tambon||p.type||p.problem||'';
     var isGood=p.detailMode==='good';
-    var idsStr='['+d.map(function(r){return r.id;}).join(',')+']';
+    var idsAttr=JSON.stringify(d.map(function(r){return r.id;})).replace(/"/g,'&quot;');
     var CAP=5;
     var h='<div style="background:#f7fafc;border-top:1px solid #e3eaf1;margin:10px -18px -16px;padding:10px 18px 14px;" onclick="event.stopPropagation();">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">'
@@ -3843,13 +3896,15 @@ function runBuildExec(){
       +'</div>';
     if(!d.length) h+='<div style="font-size:11px;color:#5a7080;">ไม่พบรายการ</div>';
     d.slice(0,CAP).forEach(function(r){
-      var loc=[r.tambon?'ต.'+r.tambon:'',r.village?(r.village+(r.moo?' ม.'+r.moo:'')):(r.moo?'ม.'+r.moo:'')].filter(Boolean).join(' · ');
+      var tbDisp=recTb(r);
+      var loc=[tbDisp?'ต.'+tbDisp:'',r.village?(r.village+(r.moo?' ม.'+r.moo:'')):(r.moo?'ม.'+r.moo:'')].filter(Boolean).join(' · ');
       var subLine=[r.problem?((isGood?'✅ ':'⚠️ ')+r.problem):'',r.owner?('· '+r.owner):''].filter(Boolean).join(' ');
-      h+='<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px dashed #e3eaf1;font-size:11px;cursor:pointer;" onclick="showSiteCard('+r.id+','+idsStr+')">'
+      var idArg=JSON.stringify(r.id).replace(/"/g,'&quot;');
+      h+='<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px dashed #e3eaf1;font-size:11px;cursor:pointer;" onclick="showSiteCard('+idArg+','+idsAttr+')">'
         +'<div style="flex:1;min-width:0;">'
-        +'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><span style="font-weight:700;color:#1a2d3d;">'+(r.name||'(ไม่ระบุชื่อ)')+'</span>'
-        +(loc?'<span style="color:#5a7080;"> — '+loc+'</span>':'')+'</div>'
-        +(subLine?'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:'+(isGood?'#2e7d32':'#c62828')+';font-size:10px;">'+subLine+'</div>':'')
+        +'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><span style="font-weight:700;color:#1a2d3d;">'+escHtml(r.name||'(ไม่ระบุชื่อ)')+'</span>'
+        +(loc?'<span style="color:#5a7080;"> — '+escHtml(loc)+'</span>':'')+'</div>'
+        +(subLine?'<div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:'+(isGood?'#2e7d32':'#c62828')+';font-size:10px;">'+escHtml(subLine)+'</div>':'')
         +'</div>'
         +'<span style="flex:none;color:#90a4ae;font-size:14px;">›</span>'
         +'</div>';
@@ -3904,7 +3959,7 @@ function runBuildExec(){
         // หน่วยงานรับผิดชอบ
         var ownerLine='';
         if(p.ownerTop&&p.ownerTop.length){
-          ownerLine='<div style="font-size:10.5px;color:#3a5060;margin-top:7px;">👤 <b>ผู้ดูแลที่เกี่ยวข้อง:</b> '+p.ownerTop.join(', ')+(p.ownerMoreCount?' และอีก '+p.ownerMoreCount+' หน่วยงาน':'')+'</div>';
+          ownerLine='<div style="font-size:10.5px;color:#3a5060;margin-top:7px;">👤 <b>ผู้ดูแลที่เกี่ยวข้อง:</b> '+p.ownerTop.map(escHtml).join(', ')+(p.ownerMoreCount?' และอีก '+p.ownerMoreCount+' หน่วยงาน':'')+'</div>';
         }
         // จำนวนตำบลที่เกี่ยวข้อง (แสดงเฉพาะประเด็นที่ไม่ได้ผูกกับตำบลเดียวและกระจายมากกว่า 1 ตำบล)
         var tambonLine='';
@@ -5160,6 +5215,18 @@ $('#modalBg').addEventListener('click',e=>{if(e.target.id==='modalBg')$('#modalB
 
 
 function siteDetailCardHTML(d){
+  if(d && typeof d.id==='string' && d.id.startsWith('ag:')){
+    const navList = window.__siteModalList || [];
+    const navIdx = navList.indexOf(d.id);
+    const navBar = (navList.length>1 && navIdx>=0)
+      ? `<div style="display:flex;align-items:center;justify-content:space-between;background:#f1f5f9;border-radius:8px;padding:5px 8px;margin-top:8px;">`
+        +`<button onclick="siteModalPrev()" style="border:none;background:none;color:#0d47a1;font-weight:800;font-size:12px;cursor:pointer;padding:3px 6px;">‹ ก่อนหน้า</button>`
+        +`<span style="font-size:11px;color:#5a7080;font-weight:700;">${navIdx+1} / ${navList.length}</span>`
+        +`<button onclick="siteModalNext()" style="border:none;background:none;color:#0d47a1;font-weight:800;font-size:12px;cursor:pointer;padding:3px 6px;">ถัดไป ›</button>`
+        +`</div>`
+      : '';
+    return buildAgencyPopup(d) + navBar;
+  }
   const gmapUrl = (d.lat&&d.lng) ? `https://www.google.com/maps?q=${d.lat},${d.lng}&z=17` : '';
   const appleUrl = (d.lat&&d.lng) ? `https://maps.apple.com/?ll=${d.lat},${d.lng}&q=${encodeURIComponent(d.name||'แหล่งน้ำ')}` : '';
   const photoBox = d.imglink
@@ -5199,7 +5266,7 @@ function siteDetailCardHTML(d){
 window.__siteModalList = null; // array ของ id ทั้งหมดในกลุ่มปัจจุบัน (เพื่อไล่ก่อนหน้า/ถัดไป)
 window.__siteModalCurrentId = null;
 function showSiteCard(id, ids){
-  const d = RAW.find(r=>r.id===id);
+  const d = RAW.find(r=>r.id===id) || AGENCY_ALL.find(r=>r.id===id);
   if(!d) return;
   if(ids) window.__siteModalList = ids;
   window.__siteModalCurrentId = id;
@@ -5228,7 +5295,19 @@ $('#siteCardModal').addEventListener('click', e=>{ if(e.target.id==='siteCardMod
 let damagedMap=null,damagedMarkerLayer=null,damagedMapInited=false;
 let dfState={district:LOCKED_DISTRICT,authority:LOCKED_AUTHORITY,tambon:'',type:'',problem:null,pick:null};
 const dmgMarkers={};
-function getDamagedData(){let b=RAW.filter(isDamaged);if(dfState.district)b=b.filter(r=>matchesDistrict(r,dfState.district));if(dfState.authority)b=b.filter(r=>matchesAuthority(r,dfState.authority));if(dfState.tambon)b=b.filter(r=>r.tambon===dfState.tambon);if(dfState.type)b=b.filter(r=>r.type===dfState.type);if(dfState.problem)b=b.filter(r=>r.problem&&r.problem.includes(dfState.problem));return b;}
+function getDamagedData(){let b=RAW.filter(isDamaged);
+  if(dfState.district)b=b.filter(r=>matchesDistrict(r,dfState.district));
+  if(dfState.authority)b=b.filter(r=>matchesAuthority(r,dfState.authority));
+  if(dfState.tambon)b=b.filter(r=>r.tambon===dfState.tambon);
+  if(dfState.type)b=b.filter(r=>r.type===dfState.type);
+  if(dfState.problem)b=b.filter(r=>r.problem&&r.problem.includes(dfState.problem));
+  let ag=AGENCY_ALL.filter(r=>isInspectedAgency(r)&&isDamaged(r));
+  if(dfState.district||dfState.authority)ag=ag.filter(r=>agencyMatchesScope(r,dfState.district,dfState.authority));
+  if(dfState.tambon)ag=ag.filter(r=>agencyTambonKey(r)===dfState.tambon);
+  if(dfState.type)ag=ag.filter(r=>r.type===dfState.type);
+  if(dfState.problem)ag=ag.filter(r=>r.problem&&r.problem.includes(dfState.problem));
+  return ag.length?b.concat(ag):b;
+}
 function initDamagedMap(){
   damagedMap=L.map('damaged-map',{maxZoom:18}).setView(DEFAULT_CENTER,DEFAULT_ZOOM);
   addBaseMaps(damagedMap);
@@ -5280,11 +5359,15 @@ function renderDamagedMapFn(data){
     latlngs.push([d.lat,d.lng]);
     const prob=d.problem||'';
     const m=L.marker([d.lat,d.lng],{icon:makeExecIcon(d,{col:TYPE_COLORS[d.type]||'#0a5fb4',size:22,ring:null}),zIndexOffset:dfState.pick===d.id?1000:0,title:d.name||''});
-    const gmapUrl=`https://www.google.com/maps?q=${d.lat},${d.lng}&z=17`;
-    const appleUrl=`https://maps.apple.com/?ll=${d.lat},${d.lng}&q=${encodeURIComponent(d.name||'แหล่งน้ำ')}`;
-    const probTags=DAMAGE_KEYWORDS.filter(k=>prob.includes(k)).map(k=>`<span class="damage-tag">⚠️ ${k}</span>`).join('');
-    const photoBox=d.imglink?`<div style="margin:8px 0;border-radius:8px;overflow:hidden;background:#fce4e4;min-height:120px;display:flex;align-items:center;justify-content:center;position:relative;">${imgTag(d.imglink,'width:100%;max-height:180px;object-fit:cover;display:block;border-radius:8px;')}<a href="${d.imglink}" target="_blank" rel="noopener" style="position:absolute;bottom:5px;right:5px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:3px 7px;border-radius:5px;text-decoration:none;">🔍 ขนาดเต็ม</a></div>`:`<div style="margin:8px 0;height:80px;background:#ffebee;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#e57373;font-size:12px;">ไม่มีภาพถ่าย</div>`;
-    WaterMapPopup.bind(m,damagedMap,`<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#c62828;font-size:14px;">${d.name||'ไม่ระบุชื่อ'}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${d.type||''} · ${d.tambon||''}</div><div style="margin:5px 0;">${probTags}</div>${photoBox}<div style="font-size:12px;color:#333;margin-bottom:8px;line-height:1.8;"><div>📐 ${d.width||'-'}×${d.length||'-'}×${d.depth||'-'} ม.</div><div>👤 ${d.owner||'-'}</div><div style="color:#999;font-size:11px;">📍 ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`,{maxWidth:275,minWidth:255});
+    if(isInspectedAgency(d)){
+      WaterMapPopup.bind(m,damagedMap,()=>buildAgencyPopup(d),{maxWidth:275,minWidth:255});
+    }else{
+      const gmapUrl=`https://www.google.com/maps?q=${d.lat},${d.lng}&z=17`;
+      const appleUrl=`https://maps.apple.com/?ll=${d.lat},${d.lng}&q=${encodeURIComponent(d.name||'แหล่งน้ำ')}`;
+      const probTags=DAMAGE_KEYWORDS.filter(k=>prob.includes(k)).map(k=>`<span class="damage-tag">⚠️ ${k}</span>`).join('');
+      const photoBox=d.imglink?`<div style="margin:8px 0;border-radius:8px;overflow:hidden;background:#fce4e4;min-height:120px;display:flex;align-items:center;justify-content:center;position:relative;">${imgTag(d.imglink,'width:100%;max-height:180px;object-fit:cover;display:block;border-radius:8px;')}<a href="${d.imglink}" target="_blank" rel="noopener" style="position:absolute;bottom:5px;right:5px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;padding:3px 7px;border-radius:5px;text-decoration:none;">🔍 ขนาดเต็ม</a></div>`:`<div style="margin:8px 0;height:80px;background:#ffebee;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#e57373;font-size:12px;">ไม่มีภาพถ่าย</div>`;
+      WaterMapPopup.bind(m,damagedMap,`<div style="font-family:'Sarabun',sans-serif;width:255px;font-size:13px;"><b style="color:#c62828;font-size:14px;">${d.name||'ไม่ระบุชื่อ'}</b><div style="color:#666;font-size:11.5px;margin-top:2px;">${d.type||''} · ${d.tambon||''}</div><div style="margin:5px 0;">${probTags}</div>${photoBox}<div style="font-size:12px;color:#333;margin-bottom:8px;line-height:1.8;"><div>📐 ${d.width||'-'}×${d.length||'-'}×${d.depth||'-'} ม.</div><div>👤 ${d.owner||'-'}</div><div style="color:#999;font-size:11px;">📍 ${d.lat.toFixed(5)}, ${d.lng.toFixed(5)}</div></div><a href="${gmapUrl}" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a><a href="${appleUrl}" target="_blank" rel="noopener" style="display:block;margin-top:5px;text-align:center;font-size:11px;color:#888;text-decoration:none;">🍎 Apple Maps</a></div>`,{maxWidth:275,minWidth:255});
+    }
     m.on('click',()=>{if(dfState.pick!==d.id){dfState.pick=d.id;renderDamagedTab(true);}});
     dmgMarkers[d.id]=m;dmArr.push(m);
   });
@@ -5304,14 +5387,15 @@ function renderDamagedTable(data){
   const rows=dfState.pick?data.filter(d=>d.id===dfState.pick):data;
   $('#damagedBody').innerHTML=rows.map(d=>{
     const gmapUrl=d.lat&&d.lng?`https://www.google.com/maps?q=${d.lat},${d.lng}&z=17`:null;
-    const tags=(d.problem||'-').split(',').map(p=>p.trim()).filter(Boolean).map(p=>(()=>{const sy=DMG_SYM.find(x=>p.includes(x.k));return `<span class="damage-tag">${sy?sy.ic+' ':''}${p}</span>`;})()).join('');
-    var navCell=gmapUrl?('<a href="'+gmapUrl+'" target="_blank" class="nav-btn-sm nav-gmap">🗺️ Maps</a>'):'<span style="color:#ccc;font-size:11px;">ไม่มีพิกัด</span>';
+    const tags=(d.problem||'-').split(',').map(p=>p.trim()).filter(Boolean).map(p=>(()=>{const sy=DMG_SYM.find(x=>p.includes(x.k));return `<span class="damage-tag">${sy?sy.ic+' ':''}${escHtml(p)}</span>`;})()).join('');
+    var navCell=gmapUrl?('<a href="'+escHtml(gmapUrl)+'" target="_blank" class="nav-btn-sm nav-gmap">🗺️ Maps</a>'):'<span style="color:#ccc;font-size:11px;">ไม่มีพิกัด</span>';
     const has=d.lat!=null&&d.lng!=null;
-    return'<tr class="dmg-row'+(has?' has-xy':'')+(dfState.pick===d.id?' picked':'')+'" data-id="'+d.id+'"'+(has?' title="คลิกเพื่อซูมไปที่หมุดบนแผนที่"':'')+'><td>'+d.id+'</td><td>'+(d.name||'-')+'</td><td><span class="badge-type">'+(d.type||'-')+'</span></td><td>'+authorityDisplay(d)+'</td><td>'+(d.tambon||'-')+'</td><td>'+(d.village||'-')+'</td><td>'+(d.moo||'-')+'</td><td>'+(d.owner||'-')+'</td><td>'+tags+'</td><td>'+navCell+'</td></tr>';
+    const tbTxt=d.source?agencyTambonKey(d):d.tambon;
+    return'<tr class="dmg-row'+(has?' has-xy':'')+(dfState.pick===d.id?' picked':'')+'" data-id="'+escHtml(d.id)+'"'+(has?' title="คลิกเพื่อซูมไปที่หมุดบนแผนที่"':'')+'><td>'+escHtml(d.id)+'</td><td>'+escHtml(d.name||'-')+'</td><td><span class="badge-type">'+escHtml(d.type||'-')+'</span></td><td>'+escHtml(authorityDisplay(d))+'</td><td>'+escHtml(tbTxt||'-')+'</td><td>'+escHtml(d.village||'-')+'</td><td>'+escHtml(d.moo||'-')+'</td><td>'+escHtml(d.owner||'-')+'</td><td>'+tags+'</td><td>'+navCell+'</td></tr>';
   }).join('')||'<tr><td colspan="10" style="text-align:center;color:#9ab;padding:20px;">ไม่พบข้อมูล</td></tr>';
   $('#n-damaged-list').textContent=`(${fmtN(rows.length)}${dfState.pick?' จาก '+fmtN(data.length):''} รายการ)`;
   const pk=dfState.pick&&data.find(d=>d.id===dfState.pick);
-  $('#dmgPick').innerHTML=pk?`<button type="button" class="dmg-chip" id="dmgPickClr">กำลังแสดงเฉพาะ: ${pk.name||'ไม่ระบุชื่อ'} <i>✕</i></button>`:'';
+  $('#dmgPick').innerHTML=pk?`<button type="button" class="dmg-chip" id="dmgPickClr">กำลังแสดงเฉพาะ: ${escHtml(pk.name||'ไม่ระบุชื่อ')} <i>✕</i></button>`:'';
 }
 function renderDamagedTab(keepView){
   const data=getDamagedData();
@@ -5330,17 +5414,18 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#dmgPickClr')){dfState.pick=null;renderDamagedTab(true);}
 });
 // read-only handles for browser tests (same idea as __SCOPED_MAP__)
-window.__DAMAGED_MAP__=Object.freeze({map:()=>damagedMap,layer:()=>damagedMarkerLayer,marker:id=>dmgMarkers[id],markerIds:()=>Object.keys(dmgMarkers).map(Number)});
+window.__DAMAGED_MAP__=Object.freeze({map:()=>damagedMap,layer:()=>damagedMarkerLayer,marker:id=>dmgMarkers[id],markerIds:()=>Object.keys(dmgMarkers).map(k=>String(+k)===k?+k:k)});
 (function setupDamagedFilters(){
   const dfd=$('#dfDistrict'),dfa=$('#dfAuthority'),dfty=$('#dfType');
+  const damagedBase=RAW.filter(isDamaged).concat(AGENCY_ALL.filter(r=>isInspectedAgency(r)&&isDamaged(r)));
   fillSelect(dfd,DISTRICT_ORDER,v=>'อำเภอ'+v);
-  uniqueSorted(RAW.filter(isDamaged).map(r=>r.type)).forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;dfty.appendChild(o);});
+  uniqueSorted(damagedBase.map(r=>r.type)).forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;dfty.appendChild(o);});
   const damagedTambonCombo=TAMBON_UI.create({ input:'#dfTambon',listbox:'#dfTambonListbox',clearButton:'#dfTambonClear',errorElement:'#dfTambonError',items:TAMBONS_ORDER,itemMeta:tambon=>AREA.authorityTambonScopeText(dfState.authority,tambon),onChange:value=>{dfState.tambon=value;renderDamagedTab();} });
   function refreshDamagedAuthorities(){ const cur=dfState.authority,items=authorityScope(dfState.district);resetSelect(dfa,'ทุก อบต./เทศบาล');fillSelect(dfa,items,v=>AREA.authorityOptionLabel(v));if(cur&&items.includes(cur)){dfa.value=cur;}else{dfa.value='';dfState.authority='';} }
   function refreshDamagedTambons(){ const cur=dfState.tambon,items=authorityTambonScope(dfState.authority,dfState.district);if(cur&&!items.includes(cur))dfState.tambon='';damagedTambonCombo.setItems(items,{silent:true});damagedTambonCombo.setValue(dfState.tambon,{silent:true}); }
   refreshDamagedAuthorities();refreshDamagedTambons();
   const chips=$('#dfProblemChips');
-  (AUTHORITY_MODE ? DAMAGE_PROBLEM_TAGS.filter(tag=>RAW.some(r=>isDamaged(r)&&r.problem&&r.problem.includes(tag))) : DAMAGE_PROBLEM_TAGS).forEach(tag=>{const c=document.createElement('div');c.className='df-chip';c.textContent=tag;c.onclick=()=>{dfState.problem=(dfState.problem===tag)?null:tag;document.querySelectorAll('.df-chip').forEach(x=>x.classList.remove('active'));if(dfState.problem)c.classList.add('active');renderDamagedTab();};chips.appendChild(c);});
+  (AUTHORITY_MODE ? DAMAGE_PROBLEM_TAGS.filter(tag=>damagedBase.some(r=>r.problem&&r.problem.includes(tag))) : DAMAGE_PROBLEM_TAGS).forEach(tag=>{const c=document.createElement('div');c.className='df-chip';c.textContent=tag;c.onclick=()=>{dfState.problem=(dfState.problem===tag)?null:tag;document.querySelectorAll('.df-chip').forEach(x=>x.classList.remove('active'));if(dfState.problem)c.classList.add('active');renderDamagedTab();};chips.appendChild(c);});
   dfd.addEventListener('change',e=>{dfState.district=e.target.value;dfState.authority='';dfState.tambon='';refreshDamagedAuthorities();refreshDamagedTambons();renderDamagedTab();});
   dfa.addEventListener('change',e=>{dfState.authority=e.target.value;dfState.tambon='';refreshDamagedTambons();renderDamagedTab();});
   dfty.addEventListener('change',e=>{dfState.type=e.target.value;renderDamagedTab();});

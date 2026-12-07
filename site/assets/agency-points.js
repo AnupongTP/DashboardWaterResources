@@ -73,6 +73,13 @@
         tambon: stripTambon(r.tambon),
         moo: cleanStr(r.moo),
         village: cleanStr(r.village) || null,
+        name: null,
+        owner: null,
+        problem: null,
+        imglink: null,
+        volume: null,
+        structureStatus: null,
+        note: null,
         extra: {
           code: cleanStr(r.code),
           wellType: cleanStr(r.type),
@@ -108,6 +115,13 @@
         tambon: stripTambon(r.tambon),
         moo: cleanStr(r.moo),
         village: cleanStr(r.village) || null,
+        name: null,
+        owner: null,
+        problem: null,
+        imglink: null,
+        volume: null,
+        structureStatus: null,
+        note: null,
         extra: {
           year: r.year ?? null,
           project: cleanStr(r.project)
@@ -138,6 +152,13 @@
         tambon: stripTambon(r.tambon),
         moo: cleanStr(r.moo),
         village: null,
+        name: null,
+        owner: null,
+        problem: null,
+        imglink: null,
+        volume: null,
+        structureStatus: null,
+        note: null,
         extra: {
           year: r.year ?? null
         }
@@ -209,6 +230,10 @@
         extra = { year };
       }
 
+      const optText = (colName) => (idx[colName] !== undefined ? (cleanStr(row[idx[colName]]) || null) : null);
+      const rawVol = idx.volume !== undefined ? row[idx.volume] : null;
+      const volume = (typeof rawVol === 'number' && Number.isFinite(rawVol) && rawVol >= 0) ? rawVol : null;
+
       out.push({
         id: 'ag:' + idNum,
         source,
@@ -220,6 +245,13 @@
         tambon,
         moo,
         village,
+        name: optText('name'),
+        owner: optText('owner'),
+        problem: optText('problem'),
+        imglink: optText('imglink'),
+        volume,
+        structureStatus: optText('structureStatus'),
+        note: optText('note'),
         extra
       });
     }

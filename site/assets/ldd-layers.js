@@ -118,15 +118,13 @@
       if (rules && rules.tambons) partial = Object.keys(rules.tambons).some((t) => !(rules.tambons[t] && rules.tambons[t].full));
     }
     const scoped = Array.isArray(tambons);
-    if (!scoped) {
-      [cbD, cbP].forEach((cb) => {
-        const lbl = cb.closest('label');
-        if (lbl) {
-          lbl.hidden = true;
-          lbl.style.display = 'none';
-        }
-      });
-    }
+    [cbD, cbP].forEach((cb) => {
+      const lbl = cb.closest('label');
+      if (lbl) {
+        lbl.hidden = true;
+        lbl.style.display = 'none';
+      }
+    });
     let clipRenderer = null, clipSrc = null, outline = null;
     if (scoped) {
       const pane = map.getPane('lddClipPane') || map.createPane('lddClipPane');
@@ -176,6 +174,7 @@
     }
 
     function emitCount(key, count) {
+      return;
       if (!scoped) return;
       global.dispatchEvent(new CustomEvent('map-extra-count', { detail: { key, label: CFG[key].label, count } }));
     }

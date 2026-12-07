@@ -47,12 +47,10 @@
       if (rules && rules.tambons) partial = Object.keys(rules.tambons).some((t) => !(rules.tambons[t] && rules.tambons[t].full));
     }
     const scoped = Array.isArray(tambons);
-    if (!scoped) {
-      const lblW = cbW.closest('label');
-      if (lblW) {
-        lblW.hidden = true;
-        lblW.style.display = 'none';
-      }
+    const lblW = cbW.closest('label');
+    if (lblW) {
+      lblW.hidden = true;
+      lblW.style.display = 'none';
     }
     let clipRenderer = null, clipSrc = null;
     if (scoped) {
@@ -66,6 +64,7 @@
     let scopeFc = null, outline = null;
     let tbFilter = null, tbFc = null, wellsCount = 0;
     function emitWellsCount(count) {
+      return;
       if (!scoped) return;
       global.dispatchEvent(new CustomEvent('map-extra-count', { detail: { key: 'wells', label: 'จุดบ่อบาดาล', count } }));
     }

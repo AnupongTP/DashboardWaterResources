@@ -39,6 +39,24 @@
   force = true
 
 [[redirects]]
+  from = "/api/agency-points/version"
+  to = "/.netlify/functions/agency-points-version"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/agency-points/sync"
+  to = "/.netlify/functions/agency-points-sync"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/agency-points"
+  to = "/.netlify/functions/agency-points"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/line/me"
   to = "/.netlify/functions/line-me"
   status = 200

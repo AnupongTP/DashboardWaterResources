@@ -146,18 +146,112 @@
     return out;
   }
 
+  const LAYER_BY_TYPE = Object.freeze({
+    'บ่อบาดาล': 'wells',
+    'ฝายชะลอน้ำ': 'dams',
+    'บ่อจิ๋ว': 'ponds'
+  });
+
+  /** Convert columnar /api/agency-points payload into normalized agency records. */
+  function fromApiPayload(payload) {
+    const fields = Array.isArray(payload && payload.fields) ? payload.fields : [];
+    const rows = Array.isArray(payload && payload.rows) ? payload.rows : [];
+    if (!fields.length || !rows.length) return [];
+
+    const idx = {};
+    for (let i = 0; i < fields.length; i += 1) {
+      idx[fields[i]] = i;
+    }
+    const get = (row, name, fallbackIdx) => row[idx[name] !== undefined ? idx[name] : fallbackIdx];
+
+    const out = [];
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i];
+      if (!Array.isArray(row)) continue;
+      const rawId = get(row, 'id', 0);
+      const idNum = Number(rawId);
+      const type = cleanStr(get(row, 'type', 2));
+      const layer = LAYER_BY_TYPE[type];
+      const lat = Number(get(row, 'lat', 3));
+      const lng = Number(get(row, 'lng', 4));
+      const amphoe = stripAmphoe(get(row, 'amphoe', 5));
+      if (!Number.isInteger(idNum) || idNum <= 0 || !layer || !validCoord(lat, lng) || amphoe === EXCLUDE_AMPHOE) {
+        continue;
+      }
+
+      const sourceRaw = cleanStr(get(row, 'source', 1));
+      const source = sourceRaw || (layer === 'wells' ? 'dgr' : 'ldd');
+      const tambon = stripTambon(get(row, 'tambon', 6));
+      const rawMoo = get(row, 'moo', 7);
+      const moo = (rawMoo === null || rawMoo === undefined || rawMoo === '') ? '' : cleanStr(rawMoo);
+      const village = cleanStr(get(row, 'village', 8)) || null;
+      const code = cleanStr(get(row, 'code', 9));
+      const rawYear = get(row, 'year', 10);
+      const year = (rawYear === null || rawYear === undefined || rawYear === '') ? null : rawYear;
+      const project = cleanStr(get(row, 'project', 11));
+      const rawDetail = get(row, 'detail', 12);
+      const detail = (rawDetail && typeof rawDetail === 'object' && !Array.isArray(rawDetail)) ? rawDetail : {};
+
+      let extra;
+      if (layer === 'wells') {
+        extra = {
+          code,
+          wellType: cleanStr(detail.wellType),
+          depth_drill: detail.depth_drill ?? null,
+          depth_dev: detail.depth_dev ?? null,
+          yield: detail.yield ?? null,
+          static: detail.static ?? null,
+          drawdown: detail.drawdown ?? null
+        };
+      } else if (layer === 'dams') {
+        extra = { year, project };
+      } else {
+        extra = { year };
+      }
+
+      out.push({
+        id: 'ag:' + idNum,
+        source,
+        layer,
+        type,
+        lat,
+        lng,
+        amphoe,
+        tambon,
+        moo,
+        village,
+        extra
+      });
+    }
+    return out;
+  }
+
   const SOURCES = [
     { key: 'wells', url: '/data/groundwater/wells.json', parse: parseWells },
     { key: 'dams', url: '/data/ldd/check-dams.json', parse: parseDams },
     { key: 'ponds', url: '/data/ldd/farm-ponds.json', parse: parsePonds }
   ];
 
-  /** Fetch all three agency point datasets with partial-failure resilience. */
+  /** Fetch agency points from /api/agency-points first, falling back to static JSON files. */
   async function loadAll(fetchFn) {
     const doFetch = fetchFn || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     if (!doFetch) {
-      return { records: [], failed: SOURCES.map((s) => s.key) };
+      return { records: [], failed: SOURCES.map((s) => s.key), from: 'files' };
     }
+
+    try {
+      const apiRes = await doFetch('/api/agency-points', { cache: 'no-cache' });
+      if (apiRes && apiRes.ok) {
+        const apiJson = await apiRes.json();
+        const apiRecords = fromApiPayload(apiJson);
+        if (apiRecords.length >= 1) {
+          return { records: apiRecords, failed: [], from: 'api' };
+        }
+      }
+    } catch (_) {
+      // Fall back to static JSON files when API is unavailable or invalid.
+    }
+
     const results = await Promise.allSettled(
       SOURCES.map(async (src) => {
         const res = await doFetch(src.url, { cache: 'force-cache' });
@@ -175,7 +269,7 @@
         failed.push(SOURCES[idx].key);
       }
     });
-    return { records, failed };
+    return { records, failed, from: 'files' };
   }
 
   /** Extract Phayao amphoe (9) and tambon (68) lists from boundaries GeoJSON. */
@@ -256,5 +350,5 @@
     return { matched, changed, unmatched };
   }
 
-  return { parseWells, parseDams, parsePonds, loadAll, provinceGeography, assignByLocation };
+  return { parseWells, parseDams, parsePonds, fromApiPayload, loadAll, provinceGeography, assignByLocation };
 });

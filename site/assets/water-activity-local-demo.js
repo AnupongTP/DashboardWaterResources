@@ -449,12 +449,32 @@
     return areaRules.recordMatchesAuthority(rec, routeScope.authority);
   }
 
+  function parseMooFilter(raw) {
+    const text = raw === null || raw === undefined ? '' : String(raw).trim();
+    if (!text) return { ok: true, value: null };
+    if (!/^\d+$/.test(text)) return { ok: false, value: null };
+    const n = Number(text);
+    if (!Number.isSafeInteger(n) || n <= 0) return { ok: false, value: null };
+    return { ok: true, value: n };
+  }
+
   function recordMatchesFilters(item, filters, areaRules) {
     const a = item.area || {};
     const rec = { tambon: a.tambon || null, moo: a.moo ?? null, localAuthority: a.localAuthority || null };
     if (filters.district && !areaRules.recordMatchesDistrict(rec, filters.district)) return false;
     if (filters.authority && !areaRules.recordMatchesAuthority(rec, filters.authority)) return false;
-    if (filters.tambon && a.tambon !== filters.tambon) return false;
+    if (filters.tambon) {
+      const recTambon = areaRules.canonicalTambon(a.tambon || '');
+      const wantTambon = areaRules.canonicalTambon(filters.tambon);
+      if (!recTambon || recTambon !== wantTambon) return false;
+    }
+    if (filters.moo !== null && filters.moo !== undefined) {
+      const recTambon = areaRules.canonicalTambon(a.tambon || '');
+      const wantTambon = areaRules.canonicalTambon(filters.mooTambon || '');
+      const recMoo = areaRules.normalizeMoo(a.moo);
+      if (!recTambon || !wantTambon || recTambon !== wantTambon) return false;
+      if (recMoo === null || recMoo !== filters.moo) return false;
+    }
     if (filters.waterType && (item.waterType || 'ไม่ระบุ') !== filters.waterType) return false;
     return true;
   }
@@ -489,10 +509,38 @@
       return { error: true, status: 400, message: 'รูปแบบวันที่ไม่ถูกต้อง' };
     }
 
+    const parsedMoo = parseMooFilter(params.moo);
+    if (!parsedMoo.ok) {
+      return { error: true, status: 400, code: 'invalid_moo', message: 'หมายเลขหมู่ที่ต้องเป็นจำนวนเต็มบวก' };
+    }
+    const authTambons = routeScope.type === 'authority' ? (areaRules.tambonsForAuthority(routeScope.authority) || []) : null;
+    const isSingleTambonAuth = Boolean(authTambons && authTambons.length === 1);
+    const rawTambon = params.tambon != null ? String(params.tambon).trim() : '';
+    const normTambon = rawTambon ? areaRules.canonicalTambon(rawTambon) : '';
+    if (routeScope.type === 'authority' && normTambon && !authTambons.includes(normTambon)) {
+      return { error: true, status: 400, code: 'invalid_filter', message: 'ตำบลที่เลือกไม่อยู่ในขอบเขต อปท. นี้' };
+    }
+    let mooTambon = '';
+    if (parsedMoo.value !== null) {
+      if (isSingleTambonAuth) {
+        mooTambon = authTambons[0];
+      } else {
+        if (!normTambon || !areaRules.districtForTambon(normTambon)) {
+          return { error: true, status: 400, code: 'invalid_filter', message: 'กรุณาเลือกตำบลก่อนกรองหมู่ที่' };
+        }
+        if (routeScope.type === 'district' && areaRules.districtForTambon(normTambon) !== routeScope.district) {
+          return { error: true, status: 400, code: 'invalid_filter', message: 'ตำบลที่เลือกไม่อยู่ในอำเภอนี้' };
+        }
+        mooTambon = normTambon;
+      }
+    }
+
     const filters = {
       district: params.district || '',
       authority: params.authority || '',
-      tambon: params.tambon || '',
+      tambon: normTambon,
+      moo: parsedMoo.value,
+      mooTambon,
       waterType: params.waterType || '',
     };
     const kindFilter = ['create', 'update', 'delete'].includes(params.kind) ? params.kind : '';
@@ -509,25 +557,45 @@
 
     // Enforce routeScope unconditionally regardless of query params
     const scopedEvents = snapshot.events.filter((ev) => recordInRouteScope(ev.area, routeScope, areaRules));
-    const scopedPending = snapshot.pending.filter(
-      (p) => recordInRouteScope(p.area, routeScope, areaRules) && recordMatchesFilters(p, filters, areaRules),
-    );
+    const scopedPendingInScope = snapshot.pending.filter((p) => recordInRouteScope(p.area, routeScope, areaRules));
+    const scopedPending = scopedPendingInScope.filter((p) => recordMatchesFilters(p, filters, areaRules));
 
     const distOpts = new Set();
     const authOpts = new Set();
     const tambonOpts = new Set();
+    const mooOpts = new Set();
     const typeOpts = new Set();
-    scopedEvents.forEach((ev) => {
-      const a = ev.area || {};
-      if (a.tambon) {
-        tambonOpts.add(a.tambon);
-        const d = areaRules.districtForTambon(a.tambon);
-        if (d) distOpts.add(d);
+    const mooOptionTambon = isSingleTambonAuth ? authTambons[0] : (normTambon || '');
+    const collectDemoOpts = (item, eventsOnly) => {
+      const a = item.area || {};
+      const itemTambon = a.tambon ? areaRules.canonicalTambon(a.tambon) : '';
+      const rec = { tambon: a.tambon || null, moo: a.moo ?? null, localAuthority: a.localAuthority || null };
+      if (eventsOnly) {
+        if (a.tambon) {
+          tambonOpts.add(itemTambon);
+          const d = areaRules.districtForTambon(a.tambon);
+          if (d) distOpts.add(d);
+        }
+        const resAuth = areaRules.resolveAuthority(rec);
+        if (resAuth && resAuth.authority) authOpts.add(resAuth.authority);
+        if (item.waterType) typeOpts.add(item.waterType);
       }
-      const resAuth = areaRules.resolveAuthority({ tambon: a.tambon, moo: a.moo, localAuthority: a.localAuthority });
-      if (resAuth && resAuth.authority) authOpts.add(resAuth.authority);
-      if (ev.waterType) typeOpts.add(ev.waterType);
-    });
+      if (mooOptionTambon && itemTambon === mooOptionTambon) {
+        const matchesParentArea =
+          (!filters.district || areaRules.recordMatchesDistrict(rec, filters.district)) &&
+          (!filters.authority || areaRules.recordMatchesAuthority(rec, filters.authority));
+        if (matchesParentArea) {
+          const m = areaRules.normalizeMoo(a.moo);
+          if (m !== null) mooOpts.add(m);
+        }
+      }
+    };
+    scopedEvents.forEach((ev) => collectDemoOpts(ev, true));
+    scopedPendingInScope.forEach((p) => collectDemoOpts(p, false));
+    if (routeScope.type === 'authority') {
+      tambonOpts.clear();
+      authTambons.forEach((t) => tambonOpts.add(t));
+    }
 
     const filteredEvents = scopedEvents.filter((ev) => recordMatchesFilters(ev, filters, areaRules));
     const curEvents = [];
@@ -614,24 +682,725 @@
         districts: Array.from(distOpts).sort((a, b) => a.localeCompare(b, 'th')),
         authorities: Array.from(authOpts).sort((a, b) => a.localeCompare(b, 'th')),
         tambons: Array.from(tambonOpts).sort((a, b) => a.localeCompare(b, 'th')),
+        moos: Array.from(mooOpts).sort((a, b) => a - b),
         waterTypes: Array.from(typeOpts).sort((a, b) => a.localeCompare(b, 'th')),
       },
     };
   }
 
+  function isValidIsoDateStr(value) {
+    if (typeof value !== 'string') return false;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (!m) return false;
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = Number(m[3]);
+    const probe = new Date(Date.UTC(y, mo - 1, d));
+    return probe.getUTCFullYear() === y && (probe.getUTCMonth() + 1) === mo && probe.getUTCDate() === d;
+  }
+
+  function isNonNegativeInt(value) {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  }
+
+  function getRegisteredDistrictSet() {
+    const out = new Set();
+    const dr = global.DistrictRoutes;
+    if (dr && Array.isArray(dr.entries) && dr.entries.length) {
+      dr.entries.forEach((e) => {
+        if (e && typeof e.district === 'string' && e.district.trim()) out.add(e.district.trim());
+      });
+    }
+    const ar = global.AreaResponsibility;
+    if (!out.size && ar && Array.isArray(ar.DISTRICT_ORDER)) {
+      ar.DISTRICT_ORDER.forEach((d) => {
+        if (typeof d === 'string' && d.trim()) out.add(d.trim());
+      });
+    }
+    return out;
+  }
+
+  function validateOfflineSummary(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return { ok: false, error: 'ไฟล์ JSON ต้องเป็น object' };
+    }
+    if (raw.schemaVersion !== 1 || raw.kind !== 'water-activity-local-summary') {
+      return { ok: false, error: 'รูปแบบหรือเวอร์ชันไฟล์สรุปไม่ตรงสัญญา (schemaVersion/kind)' };
+    }
+    if (raw.timezone !== 'Asia/Bangkok') {
+      return { ok: false, error: 'timezone ต้องเป็น Asia/Bangkok' };
+    }
+    if (raw.dataCompleteness !== 'observed-only' || raw.detailsIncluded !== false ||
+        raw.editOperationIdAvailable !== false || raw.granularity !== 'day-district') {
+      return { ok: false, error: 'metadata ความครบถ้วนหรือระดับรายละเอียดของไฟล์ไม่ตรงสัญญา' };
+    }
+    if (!isValidIsoDateStr(raw.checkedOn) || !isValidIsoDateStr(raw.fromDate) || !isValidIsoDateStr(raw.toDateExclusive)) {
+      return { ok: false, error: 'วันที่ checkedOn, fromDate หรือ toDateExclusive ไม่ถูกต้อง' };
+    }
+    if (raw.fromDate >= raw.toDateExclusive) {
+      return { ok: false, error: 'ช่วงวันที่ในไฟล์ไม่ถูกต้อง (fromDate ต้องน้อยกว่า toDateExclusive)' };
+    }
+
+    const registeredDistricts = getRegisteredDistrictSet();
+    if (!registeredDistricts.size) {
+      return { ok: false, error: 'ไม่พบทะเบียนอำเภอของระบบ' };
+    }
+    if (!Array.isArray(raw.districts) || !raw.districts.length) {
+      return { ok: false, error: 'districts ต้องเป็นรายการอำเภอที่ไม่ว่าง' };
+    }
+    const declaredDistricts = new Set();
+    for (let i = 0; i < raw.districts.length; i += 1) {
+      const d = raw.districts[i];
+      if (typeof d !== 'string' || !registeredDistricts.has(d)) {
+        return { ok: false, error: `พบชื่ออำเภอที่ไม่ตรงทะเบียนใน districts: ${String(d)}` };
+      }
+      if (declaredDistricts.has(d)) {
+        return { ok: false, error: `พบชื่ออำเภอซ้ำใน districts: ${d}` };
+      }
+      declaredDistricts.add(d);
+    }
+
+    if (!Array.isArray(raw.buckets)) {
+      return { ok: false, error: 'buckets ต้องเป็น array' };
+    }
+    const seenBucketKeys = new Set();
+    const cleanBuckets = [];
+    for (let i = 0; i < raw.buckets.length; i += 1) {
+      const b = raw.buckets[i];
+      if (!b || typeof b !== 'object' || Array.isArray(b)) {
+        return { ok: false, error: `buckets[${i}] ต้องเป็น object` };
+      }
+      if (!isValidIsoDateStr(b.date) || b.date < raw.fromDate || b.date >= raw.toDateExclusive) {
+        return { ok: false, error: `buckets[${i}].date อยู่นอกช่วงวันที่ของไฟล์หรือไม่ถูกต้อง` };
+      }
+      if (typeof b.district !== 'string' || !declaredDistricts.has(b.district)) {
+        return { ok: false, error: `buckets[${i}].district ไม่ตรงรายการ districts ของไฟล์` };
+      }
+      const key = `${b.date}::${b.district}`;
+      if (seenBucketKeys.has(key)) {
+        return { ok: false, error: `พบ bucket ซ้ำ (${b.date} / ${b.district})` };
+      }
+      seenBucketKeys.add(key);
+      if (!isNonNegativeInt(b.created) || !isNonNegativeInt(b.recordedDeleted) || !isNonNegativeInt(b.legacyEditFieldChanges)) {
+        return { ok: false, error: `buckets[${i}] ต้องมียอดจำนวนเต็มไม่ติดลบเท่านั้น` };
+      }
+      cleanBuckets.push({
+        date: b.date,
+        district: b.district,
+        created: b.created,
+        recordedDeleted: b.recordedDeleted,
+        legacyEditFieldChanges: b.legacyEditFieldChanges,
+      });
+    }
+
+    const pao = raw.pendingAsOf;
+    if (!pao || typeof pao !== 'object' || Array.isArray(pao) || !isValidIsoDateStr(pao.date) || !Array.isArray(pao.districtCounts)) {
+      return { ok: false, error: 'pendingAsOf ไม่ถูกต้องตามสัญญา' };
+    }
+    const seenPendingDistricts = new Set();
+    const cleanPendingCounts = [];
+    for (let i = 0; i < pao.districtCounts.length; i += 1) {
+      const entry = pao.districtCounts[i];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        return { ok: false, error: `pendingAsOf.districtCounts[${i}] ต้องเป็น object` };
+      }
+      if (typeof entry.district !== 'string' || !registeredDistricts.has(entry.district)) {
+        return { ok: false, error: `pendingAsOf.districtCounts[${i}].district ไม่ตรงทะเบียนอำเภอ` };
+      }
+      if (seenPendingDistricts.has(entry.district)) {
+        return { ok: false, error: `พบอำเภอซ้ำใน pendingAsOf.districtCounts: ${entry.district}` };
+      }
+      seenPendingDistricts.add(entry.district);
+      if (!isNonNegativeInt(entry.count)) {
+        return { ok: false, error: `pendingAsOf.districtCounts[${i}].count ต้องเป็นจำนวนเต็มไม่ติดลบ` };
+      }
+      cleanPendingCounts.push({ district: entry.district, count: entry.count });
+    }
+
+    return {
+      ok: true,
+      summary: {
+        schemaVersion: 1,
+        kind: 'water-activity-local-summary',
+        timezone: 'Asia/Bangkok',
+        checkedOn: raw.checkedOn,
+        fromDate: raw.fromDate,
+        toDateExclusive: raw.toDateExclusive,
+        districts: raw.districts.slice(),
+        dataCompleteness: 'observed-only',
+        detailsIncluded: false,
+        editOperationIdAvailable: false,
+        granularity: 'day-district',
+        buckets: cleanBuckets,
+        pendingAsOf: { date: pao.date, districtCounts: cleanPendingCounts },
+      },
+    };
+  }
+
+  function bkkDateStartMs(dateStr) {
+    const parts = dateStr.split('-').map(Number);
+    return bkkMidnightUtcMs(parts[0], parts[1], parts[2]);
+  }
+
+  function queryOfflineSummary(summary, routeScope, params = {}, nowDate = new Date()) {
+    if (!summary || !routeScope) {
+      return { error: true, status: 400, message: 'ไม่พบข้อมูลสรุปหรือขอบเขตพื้นที่' };
+    }
+
+    const baseSummaryMeta = {
+      offlineSummary: true,
+      dataCompleteness: summary.dataCompleteness,
+      detailsIncluded: false,
+      editOperationIdAvailable: false,
+      granularity: summary.granularity,
+      coveredFromDate: summary.fromDate,
+      coveredToDateExclusive: summary.toDateExclusive,
+      checkedOn: summary.checkedOn,
+      hourlyFallbackToDaily: false,
+    };
+
+    // Route-level authority scope is unsupported at day-district summary granularity.
+    if (routeScope.type === 'authority') {
+      return {
+        scope: { type: routeScope.type, slug: routeScope.slug, name: routeScope.name },
+        range: null,
+        previousRange: null,
+        updatedAt: `${summary.checkedOn}T00:00:00+07:00`,
+        coverage: {
+          create: { complete: false },
+          update: { complete: false, hasLegacyUngrouped: true },
+          delete: { complete: false },
+          updatedSources: { complete: false },
+        },
+        summaryMode: {
+          ...baseSummaryMeta,
+          coverageStatus: 'unsupported-scope',
+          message: 'ชุดข้อมูลสรุปนี้แยกถึงระดับอำเภอเท่านั้น ยังไม่มีผลระดับ อปท. (ไม่นำยอดอำเภอมาแสดงแทน)',
+        },
+        totals: {
+          created: { count: null, delta: null, complete: false },
+          updated: { count: null, delta: null, complete: false, uncountedFieldChanges: null },
+          updatedSources: { count: null, complete: false },
+          deleted: { count: null, delta: null, complete: false },
+        },
+        trend: [],
+        byArea: [],
+        byType: [],
+        byField: [],
+        events: { total: 0, pageSize: PAGE_SIZE, cursor: '0', nextCursor: null, items: [] },
+        pending: { total: null, asOfDate: summary.pendingAsOf.date, districtCounts: [], items: [] },
+        filters: { districts: [], authorities: [], tambons: [], waterTypes: [] },
+      };
+    }
+
+    const period = ['day', 'week', 'month', 'year'].includes(params.period) ? params.period : 'month';
+    const anchorInput = params.anchor || summary.fromDate;
+    const anchorDate = parseAnchorDate(anchorInput, nowDate.getTime());
+    if (!anchorDate) {
+      return { error: true, status: 400, message: 'รูปแบบวันที่ไม่ถูกต้อง' };
+    }
+
+    const periods = computePeriodRanges(period, anchorDate, nowDate.getTime());
+    const fileFromMs = bkkDateStartMs(summary.fromDate);
+    const fileToExclMs = bkkDateStartMs(summary.toDateExclusive);
+    const overlapStartMs = Math.max(periods.range.startMs, fileFromMs);
+    const overlapEndMs = Math.min(periods.range.endMs, fileToExclMs);
+
+    // Strictly enforce URL routeScope: district page locks to routeScope.district regardless of query.
+    let activeDistricts;
+    if (routeScope.type === 'district') {
+      activeDistricts = new Set([routeScope.district]);
+    } else if (params.district) {
+      activeDistricts = summary.districts.includes(params.district)
+        ? new Set([params.district])
+        : new Set();
+    } else {
+      activeDistricts = new Set(summary.districts);
+    }
+
+    const scopedPendingCounts = summary.pendingAsOf.districtCounts
+      .filter((dc) => activeDistricts.has(dc.district))
+      .map((dc) => ({ district: dc.district, count: dc.count }));
+    const pendingTotal = scopedPendingCounts.reduce((acc, dc) => acc + dc.count, 0);
+
+    const distOpts = routeScope.type === 'province' ? summary.districts.slice() : [];
+
+    if (overlapStartMs >= overlapEndMs) {
+      return {
+        scope: { type: routeScope.type, slug: routeScope.slug, name: routeScope.name },
+        range: { start: periods.range.start, end: periods.range.end, period: periods.period, anchor: periods.anchor },
+        previousRange: { start: periods.previousRange.start, end: periods.previousRange.end },
+        updatedAt: `${summary.checkedOn}T00:00:00+07:00`,
+        coverage: {
+          create: { complete: false },
+          update: { complete: false, hasLegacyUngrouped: true },
+          delete: { complete: false },
+          updatedSources: { complete: false },
+        },
+        summaryMode: {
+          ...baseSummaryMeta,
+          coverageStatus: 'out-of-range',
+          message: `ไม่มีข้อมูลในไฟล์สำหรับช่วงเวลานี้ (ไฟล์ครอบคลุม ${summary.fromDate} ถึงก่อน ${summary.toDateExclusive})`,
+        },
+        totals: {
+          created: { count: null, delta: null, complete: false },
+          updated: { count: null, delta: null, complete: false, uncountedFieldChanges: null },
+          updatedSources: { count: null, complete: false },
+          deleted: { count: null, delta: null, complete: false },
+        },
+        trend: [],
+        byArea: [],
+        byType: [],
+        byField: [],
+        events: { total: 0, pageSize: PAGE_SIZE, cursor: '0', nextCursor: null, items: [] },
+        pending: {
+          total: pendingTotal,
+          asOfDate: summary.pendingAsOf.date,
+          districtCounts: scopedPendingCounts,
+          items: [],
+        },
+        filters: { districts: distOpts, authorities: [], tambons: [], waterTypes: [] },
+      };
+    }
+
+    const isFullCoverage = periods.range.startMs >= fileFromMs && periods.range.endMs <= fileToExclMs;
+    const hourlyFallbackToDaily = period === 'day';
+
+    // Initialize covered trend buckets within [overlapStartMs, overlapEndMs) only.
+    const trendMap = new Map();
+    if (hourlyFallbackToDaily) {
+      trendMap.set(anchorDate.date, { bucket: anchorDate.date, created: 0, updated: 0, deleted: 0, editFieldChanges: 0 });
+    } else if (period === 'year') {
+      for (let t = overlapStartMs; t < overlapEndMs; t += DAY_MS) {
+        const p = bkkPartsFromUtcMs(t);
+        const key = `${p.y}-${pad2(p.m)}`;
+        if (!trendMap.has(key)) trendMap.set(key, { bucket: key, created: 0, updated: 0, deleted: 0, editFieldChanges: 0 });
+      }
+    } else {
+      for (let t = overlapStartMs; t < overlapEndMs; t += DAY_MS) {
+        const p = bkkPartsFromUtcMs(t);
+        const key = formatBkkDate(p.y, p.m, p.d);
+        trendMap.set(key, { bucket: key, created: 0, updated: 0, deleted: 0, editFieldChanges: 0 });
+      }
+    }
+
+    let createdSum = 0;
+    let deletedSum = 0;
+    let editFieldSum = 0;
+    const areaMap = new Map();
+    activeDistricts.forEach((dist) => {
+      areaMap.set(`อำเภอ${dist}`, { label: `อำเภอ${dist}`, created: 0, updated: 0, deleted: 0, total: 0, editFieldChanges: 0 });
+    });
+
+    summary.buckets.forEach((b) => {
+      if (!activeDistricts.has(b.district)) return;
+      const bMs = bkkDateStartMs(b.date);
+      if (bMs < overlapStartMs || bMs >= overlapEndMs) return;
+
+      createdSum += b.created;
+      deletedSum += b.recordedDeleted;
+      editFieldSum += b.legacyEditFieldChanges;
+
+      const tKey = (period === 'year' && !hourlyFallbackToDaily) ? b.date.slice(0, 7) : b.date;
+      const tSlot = trendMap.get(tKey);
+      if (tSlot) {
+        tSlot.created += b.created;
+        tSlot.deleted += b.recordedDeleted;
+        tSlot.editFieldChanges += b.legacyEditFieldChanges;
+      }
+
+      const aKey = `อำเภอ${b.district}`;
+      const aSlot = areaMap.get(aKey);
+      if (aSlot) {
+        aSlot.created += b.created;
+        aSlot.deleted += b.recordedDeleted;
+        aSlot.total += b.created + b.recordedDeleted;
+        aSlot.editFieldChanges += b.legacyEditFieldChanges;
+      }
+    });
+
+    return {
+      scope: { type: routeScope.type, slug: routeScope.slug, name: routeScope.name },
+      range: { start: periods.range.start, end: periods.range.end, period: periods.period, anchor: periods.anchor },
+      previousRange: { start: periods.previousRange.start, end: periods.previousRange.end },
+      updatedAt: `${summary.checkedOn}T00:00:00+07:00`,
+      coverage: {
+        create: { complete: false },
+        update: { complete: false, hasLegacyUngrouped: true },
+        delete: { complete: false },
+        updatedSources: { complete: false },
+      },
+      summaryMode: {
+        ...baseSummaryMeta,
+        coverageStatus: isFullCoverage ? 'covered' : 'partial',
+        hourlyFallbackToDaily,
+      },
+      totals: {
+        created: { count: createdSum, delta: null, complete: false },
+        updated: { count: null, delta: null, complete: false, uncountedFieldChanges: editFieldSum },
+        updatedSources: { count: null, complete: false },
+        deleted: { count: deletedSum, delta: null, complete: false },
+      },
+      trend: Array.from(trendMap.values()),
+      byArea: Array.from(areaMap.values()).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'th')),
+      byType: [],
+      byField: [],
+      events: { total: 0, pageSize: PAGE_SIZE, cursor: '0', nextCursor: null, items: [] },
+      pending: {
+        total: pendingTotal,
+        asOfDate: summary.pendingAsOf.date,
+        districtCounts: scopedPendingCounts,
+        items: [],
+      },
+      filters: { districts: distOpts, authorities: [], tambons: [], waterTypes: [] },
+    };
+  }
+
+  const LOCAL_SERVER_BASE = 'http://127.0.0.1:8889';
+  const MODE_STORAGE_KEY = 'waLocalActivityMode';
+
   let mountedInstance = null;
   let activeRouteScope = null;
+  let activeOfflineSummary = null;
+  let activeMode = 'public-api';
+  let liveSnapshot = null;
+  let liveStaleNotice = '';
+  let liveError = null;
+  let openSeq = 0;
+  let bannerRefs = null;
+
+  function hasNativeModeStorage() {
+    try {
+      const ls = global.localStorage;
+      return Boolean(ls && typeof ls.getItem === 'function' && typeof ls.setItem === 'function' && typeof ls.removeItem === 'function');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function readModePreference() {
+    if (!isLocalDemoHost(global.location)) return 'public-api';
+    if (!hasNativeModeStorage()) return 'public-api';
+    try {
+      const val = global.localStorage.getItem(MODE_STORAGE_KEY);
+      if (val === 'live-sheets') return 'live-sheets';
+      if (val === 'mock') return 'mock';
+      return 'public-api';
+    } catch (_) {
+      return 'public-api';
+    }
+  }
+
+  function writeModePreference(mode) {
+    if (!hasNativeModeStorage()) return;
+    try {
+      const normalized = mode === 'live-sheets' ? 'live-sheets' : (mode === 'mock' ? 'mock' : 'public-api');
+      global.localStorage.setItem(MODE_STORAGE_KEY, normalized);
+    } catch (_) {}
+  }
+
+  async function queryPublicActivity(routeScope, params = {}) {
+    if (!routeScope || !routeScope.type) {
+      return { error: true, code: 'invalid_scope', status: 400, message: 'ไม่พบขอบเขตพื้นที่ที่ระบุ' };
+    }
+    const sp = new URLSearchParams();
+    sp.set('scope', routeScope.type);
+    if (routeScope.slug) sp.set('slug', routeScope.slug);
+    if (params.period) sp.set('period', params.period);
+    if (params.anchor) sp.set('anchor', params.anchor);
+    if (params.cursor) sp.set('cursor', params.cursor);
+    if (params.district) sp.set('district', params.district);
+    if (params.authority) sp.set('authority', params.authority);
+    if (params.tambon) sp.set('tambon', params.tambon);
+    if (params.moo) sp.set('moo', params.moo);
+    if (params.waterType) sp.set('waterType', params.waterType);
+    if (params.kind) sp.set('kind', params.kind);
+    if (params.bucket) sp.set('bucket', params.bucket);
+    if (params.field) sp.set('field', params.field);
+
+    let res;
+    try {
+      res = await global.fetch(`/api/waterresources/activity?${sp.toString()}`, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+    } catch (_) {
+      return {
+        error: true,
+        code: 'fetch_failed',
+        status: 503,
+        message: 'ไม่สามารถเชื่อมต่อเพื่อโหลดข้อมูลความเคลื่อนไหวได้ กรุณาลองใหม่อีกครั้ง',
+      };
+    }
+
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 503 && body && body.error === 'snapshot_unavailable') {
+        return {
+          error: true,
+          code: 'snapshot_unavailable',
+          status: 503,
+          message: 'ยังไม่มีข้อมูลความเคลื่อนไหวในระบบ (รอการซิงก์ชุดข้อมูลล่าสุด)',
+        };
+      }
+      if (res.status === 400 && body && body.error === 'invalid_scope') {
+        return {
+          error: true,
+          code: 'invalid_scope',
+          status: 400,
+          message: 'ไม่พบขอบเขตพื้นที่ที่ระบุ',
+        };
+      }
+      return {
+        error: true,
+        code: (body && body.error) || 'request_failed',
+        status: res.status || 503,
+        message: 'ไม่สามารถโหลดข้อมูลความเคลื่อนไหวได้ในขณะนี้',
+      };
+    }
+
+    return body;
+  }
+
+  function formatLocalTime(iso) {
+    if (!iso) return '-';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return String(iso);
+    const p = bkkPartsFromUtcMs(ms);
+    return `${pad2(p.d)}/${pad2(p.m)}/${p.y + 543} ${pad2(p.hh)}:${pad2(p.mm)}:${pad2(p.ss)}`;
+  }
+
+  function updateBannerUi(errorMessage) {
+    if (!bannerRefs || !activeRouteScope || !bannerRefs.banner) return;
+    const { banner, badge, note, errorBox, resetBtn, modePublicBtn, modeMockBtn, modeLiveBtn } = bannerRefs;
+    banner.setAttribute('data-mode', activeMode);
+    badge.setAttribute('data-mode', activeMode);
+    if (errorBox) {
+      errorBox.textContent = errorMessage || '';
+      errorBox.hidden = !errorMessage;
+    }
+    if (modePublicBtn) {
+      modePublicBtn.setAttribute('aria-pressed', activeMode === 'public-api' ? 'true' : 'false');
+    }
+    if (modeMockBtn) {
+      const isMock = activeMode === 'mock';
+      modeMockBtn.setAttribute('aria-pressed', isMock ? 'true' : 'false');
+    }
+    if (modeLiveBtn) {
+      const isLive = activeMode === 'live-sheets';
+      modeLiveBtn.setAttribute('aria-pressed', isLive ? 'true' : 'false');
+    }
+
+    if (activeMode === 'offline-file' && activeOfflineSummary) {
+      badge.textContent = 'ยอดสรุปจากชีตจริง · เปิดจากไฟล์ในเครื่อง';
+      note.replaceChildren(
+        'ช่วงข้อมูล ',
+        (() => { const b = global.document.createElement('strong'); b.textContent = `${activeOfflineSummary.fromDate} ถึงก่อน ${activeOfflineSummary.toDateExclusive}`; return b; })(),
+        ` · ตรวจเมื่อ ${activeOfflineSummary.checkedOn} · พื้นที่ `,
+        (() => { const s = global.document.createElement('strong'); s.textContent = activeRouteScope.name; return s; })(),
+      );
+      if (resetBtn) resetBtn.hidden = false;
+    } else if (activeMode === 'live-sheets') {
+      badge.textContent = 'ข้อมูลล่าสุดจากชีต · localhost';
+      if (liveSnapshot) {
+        note.replaceChildren(
+          'อ่านชีตล่าสุดเมื่อ ',
+          (() => { const b = global.document.createElement('strong'); b.textContent = formatLocalTime(liveSnapshot.fetchedAt); return b; })(),
+          ' · พื้นที่ ',
+          (() => { const s = global.document.createElement('strong'); s.textContent = activeRouteScope.name; return s; })(),
+          liveStaleNotice ? ' (กำลังแสดงชุดเดิม)' : '',
+        );
+      } else if (liveError) {
+        note.replaceChildren(
+          'ยังเชื่อมต่อโปรแกรมอ่านชีตในเครื่องไม่ได้ · พื้นที่ ',
+          (() => { const s = global.document.createElement('strong'); s.textContent = activeRouteScope.name; return s; })(),
+        );
+      } else {
+        note.replaceChildren(
+          'กำลังอ่านข้อมูลล่าสุดจากชีตในเครื่อง (127.0.0.1:8889) · พื้นที่ ',
+          (() => { const s = global.document.createElement('strong'); s.textContent = activeRouteScope.name; return s; })(),
+        );
+      }
+      if (resetBtn) resetBtn.hidden = true;
+    } else if (activeMode === 'public-api') {
+      badge.textContent = 'ข้อมูลจากระบบ (API)';
+      note.replaceChildren(
+        'กำลังแสดงข้อมูลความเคลื่อนไหวสำหรับพื้นที่ ',
+        (() => { const s = global.document.createElement('strong'); s.textContent = activeRouteScope.name; return s; })(),
+      );
+      if (resetBtn) resetBtn.hidden = true;
+    } else {
+      badge.textContent = 'ข้อมูลจำลอง';
+      note.replaceChildren(
+        'ตัวอย่างการแสดงผลเฉพาะ localhost/127.0.0.1 สำหรับพื้นที่ ',
+        (() => { const b = global.document.createElement('strong'); b.textContent = activeRouteScope.name; return b; })(),
+        ' (ยังไม่เชื่อมต่อข้อมูลจริง)',
+      );
+      if (resetBtn) resetBtn.hidden = true;
+    }
+  }
+
+  async function queryLiveSnapshotView(routeScope, params) {
+    if (liveError && !liveSnapshot) {
+      return { error: true, status: liveError.status || 503, message: liveError.message };
+    }
+    if (!liveSnapshot || !liveSnapshot.snapshotId) {
+      return { error: true, status: 503, message: 'ยังไม่มีข้อมูลจากชีต กรุณาเปิดแท็บใหม่หรือเริ่มโปรแกรมอ่านชีตในเครื่อง (node scripts/water-activity-local-server.mjs)' };
+    }
+    const sp = new URLSearchParams();
+    sp.set('snapshotId', liveSnapshot.snapshotId);
+    sp.set('scope', routeScope.type);
+    if (routeScope.slug) sp.set('slug', routeScope.slug);
+    if (params.period) sp.set('period', params.period);
+    if (params.anchor) sp.set('anchor', params.anchor);
+    if (params.cursor) sp.set('cursor', params.cursor);
+    if (params.district) sp.set('district', params.district);
+    if (params.authority) sp.set('authority', params.authority);
+    if (params.tambon) sp.set('tambon', params.tambon);
+    if (params.moo) sp.set('moo', params.moo);
+    if (params.waterType) sp.set('waterType', params.waterType);
+    if (params.kind) sp.set('kind', params.kind);
+    if (params.bucket) sp.set('bucket', params.bucket);
+    if (params.field) sp.set('field', params.field);
+
+    let res;
+    try {
+      res = await global.fetch(`${LOCAL_SERVER_BASE}/activity/view?${sp.toString()}`, {
+        method: 'GET',
+        headers: { 'X-Water-Activity-Local': '1' },
+      });
+    } catch (_) {
+      return {
+        error: true,
+        status: 503,
+        message: 'เชื่อมต่อโปรแกรมอ่านชีตในเครื่อง (127.0.0.1:8889) ไม่ได้ กรุณาเปิดด้วย node scripts/water-activity-local-server.mjs',
+      };
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        error: true,
+        status: res.status,
+        message: body.message || (res.status === 410 ? 'ชุดข้อมูลหมดอายุแล้ว กรุณากดเปิดแท็บใหม่อีกครั้ง' : 'โหลดข้อมูลจากชีตในเครื่องไม่สำเร็จ'),
+      };
+    }
+    if (liveStaleNotice) {
+      body.staleNotice = liveStaleNotice;
+    }
+    return body;
+  }
+
+  async function openLiveSnapshot() {
+    const mySeq = ++openSeq;
+    liveError = null;
+    updateBannerUi('');
+
+    let res;
+    let body = {};
+    try {
+      res = await global.fetch(`${LOCAL_SERVER_BASE}/activity/open`, {
+        method: 'POST',
+        headers: { 'X-Water-Activity-Local': '1' },
+      });
+      body = await res.json().catch(() => ({}));
+    } catch (_) {
+      if (mySeq !== openSeq || activeMode !== 'live-sheets') return;
+      if (liveSnapshot) {
+        liveStaleNotice = `ไม่สามารถอ่านชีตครั้งล่าสุดได้ กำลังแสดงข้อมูลเดิมที่อ่านเมื่อ ${formatLocalTime(liveSnapshot.fetchedAt)}`;
+        updateBannerUi(`ไม่สามารถเชื่อมต่อโปรแกรมอ่านชีตในเครื่อง (127.0.0.1:8889) ได้ กำลังแสดงข้อมูลเดิมเมื่อ ${formatLocalTime(liveSnapshot.fetchedAt)}`);
+        remountActiveWidget();
+      } else {
+        liveError = {
+          status: 503,
+          message: 'ยังไม่พบโปรแกรมอ่านชีตในเครื่อง (127.0.0.1:8889) — กรุณาเปิดโปรแกรมด้วยคำสั่ง node scripts/water-activity-local-server.mjs พร้อมตั้งค่า WATER_ACTIVITY_SHEET_ID และ WATER_ACTIVITY_GOOGLE_ACCESS_TOKEN',
+        };
+        updateBannerUi(liveError.message);
+        remountActiveWidget();
+      }
+      return;
+    }
+
+    if (mySeq !== openSeq || activeMode !== 'live-sheets') return;
+
+    if (!res.ok || !body || body.ok !== true || !body.snapshotId) {
+      const reasonMsg = body.message || 'ไม่สามารถอ่านข้อมูลล่าสุดจาก Google Sheets ได้';
+      if (liveSnapshot) {
+        liveStaleNotice = `ไม่สามารถอ่านชีตครั้งล่าสุดได้ กำลังแสดงข้อมูลเดิมที่อ่านเมื่อ ${formatLocalTime(liveSnapshot.fetchedAt)}`;
+        updateBannerUi(`${reasonMsg} (กำลังแสดงข้อมูลเดิมเมื่อ ${formatLocalTime(liveSnapshot.fetchedAt)})`);
+        remountActiveWidget();
+      } else {
+        liveError = {
+          status: res.status || 503,
+          message: `${reasonMsg} — ตรวจสอบว่าโปรแกรมอ่านชีตในเครื่องเปิดด้วย WATER_ACTIVITY_SHEET_ID และ WATER_ACTIVITY_GOOGLE_ACCESS_TOKEN แล้ว`,
+        };
+        updateBannerUi(liveError.message);
+        remountActiveWidget();
+      }
+      return;
+    }
+
+    liveSnapshot = { snapshotId: body.snapshotId, fetchedAt: body.fetchedAt };
+    liveStaleNotice = '';
+    liveError = null;
+    updateBannerUi('');
+    remountActiveWidget();
+  }
+
+  function remountActiveWidget() {
+    if (!bannerRefs || !activeRouteScope) return null;
+    const widgetApi = global.WaterActivity;
+    if (!widgetApi || typeof widgetApi.mountWaterActivity !== 'function') return null;
+    if (mountedInstance && typeof mountedInstance.destroy === 'function') {
+      mountedInstance.destroy();
+      mountedInstance = null;
+    }
+    const fixedScope = activeRouteScope;
+    const effectiveMode = isLocalDemoHost(global.location) ? activeMode : 'public-api';
+    const areaRules = global.AreaResponsibility;
+    const authorityTambons = (fixedScope.type === 'authority' && areaRules && typeof areaRules.tambonsForAuthority === 'function')
+      ? areaRules.tambonsForAuthority(fixedScope.authority)
+      : [];
+    const opts = {
+      scope: fixedScope.type,
+      slug: fixedScope.slug,
+      scopeName: fixedScope.name,
+      authorityTambons,
+      loadActivity: async (params) => {
+        if (effectiveMode === 'offline-file' && activeOfflineSummary) {
+          return queryOfflineSummary(activeOfflineSummary, fixedScope, params, new Date());
+        }
+        if (effectiveMode === 'live-sheets') {
+          return queryLiveSnapshotView(fixedScope, params);
+        }
+        if (effectiveMode === 'mock') {
+          return queryDemoActivity(fixedScope, params, new Date());
+        }
+        return queryPublicActivity(fixedScope, params);
+      },
+    };
+    if (effectiveMode === 'offline-file' && activeOfflineSummary && activeOfflineSummary.fromDate) {
+      opts.initialAnchor = activeOfflineSummary.fromDate;
+    }
+    mountedInstance = widgetApi.mountWaterActivity(bannerRefs.widgetHost, opts);
+    return mountedInstance;
+  }
+
+  function loadOfflineSummaryObject(rawObj) {
+    const validated = validateOfflineSummary(rawObj);
+    if (!validated.ok) {
+      updateBannerUi(validated.error);
+      return validated;
+    }
+    activeOfflineSummary = validated.summary;
+    activeMode = 'offline-file';
+    updateBannerUi('');
+    remountActiveWidget();
+    return { ok: true, summary: activeOfflineSummary };
+  }
 
   function init() {
     const navBtn = global.document && global.document.getElementById('navActivityBtn');
-    if (!isLocalDemoHost(global.location)) {
-      if (navBtn) {
-        navBtn.hidden = true;
-        navBtn.style.display = 'none';
-      }
-      return false;
-    }
-
     const scope = resolveRouteScope(global.location);
     if (!scope) {
       if (navBtn) {
@@ -642,6 +1411,7 @@
     }
 
     activeRouteScope = scope;
+    activeMode = isLocalDemoHost(global.location) ? readModePreference() : 'public-api';
     if (navBtn) {
       navBtn.hidden = false;
       navBtn.style.display = '';
@@ -649,9 +1419,8 @@
     return true;
   }
 
-  function mountIfNeeded() {
-    if (mountedInstance) return mountedInstance;
-    if (!isLocalDemoHost(global.location)) return null;
+  function ensureBannerMounted() {
+    if (bannerRefs) return bannerRefs;
     if (!activeRouteScope) activeRouteScope = resolveRouteScope(global.location);
     if (!activeRouteScope) return null;
 
@@ -659,34 +1428,190 @@
     const widgetApi = global.WaterActivity;
     if (!mountRoot || !widgetApi || typeof widgetApi.mountWaterActivity !== 'function') return null;
 
-    const banner = global.document.createElement('div');
+    const doc = global.document;
+    if (!isLocalDemoHost(global.location)) {
+      const widgetHost = doc.createElement('div');
+      widgetHost.id = 'waPublicWidgetHost';
+      mountRoot.replaceChildren(widgetHost);
+      bannerRefs = { banner: null, badge: null, note: null, errorBox: null, resetBtn: null, fileInput: null, modePublicBtn: null, modeMockBtn: null, modeLiveBtn: null, toolsPanel: null, widgetHost };
+      return bannerRefs;
+    }
+
+    const banner = doc.createElement('div');
     banner.id = 'waDemoBanner';
-    banner.setAttribute('role', 'note');
-    banner.style.cssText = 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;padding:10px 14px;border-radius:14px;background:#fff;border:1.5px solid #d6cdff;box-shadow:0 6px 18px rgba(61,42,170,.08);color:#1c1b4b;font-size:13px;';
+    banner.className = 'wa-local-bar';
+    banner.setAttribute('role', 'region');
+    banner.setAttribute('aria-label', 'สถานะแหล่งข้อมูลและเครื่องมือทดสอบในเครื่อง');
 
-    const badge = global.document.createElement('span');
+    const topRow = doc.createElement('div');
+    topRow.className = 'wa-local-bar-top';
+
+    const leftGroup = doc.createElement('div');
+    leftGroup.className = 'wa-local-summary';
+
+    const badge = doc.createElement('span');
     badge.className = 'wa-demo-badge';
-    badge.textContent = 'ข้อมูลจำลอง';
-    badge.style.cssText = 'display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;background:linear-gradient(135deg,#5b3fd6,#7c5cf0);color:#fff;font-weight:700;font-size:12px;';
 
-    const note = global.document.createElement('span');
-    note.append(
-      'ตัวอย่างการแสดงผลเฉพาะ localhost/127.0.0.1 สำหรับพื้นที่ ',
-      (() => { const b = global.document.createElement('strong'); b.textContent = activeRouteScope.name; return b; })(),
-      ' (ยังไม่เชื่อมต่อข้อมูลจริง)',
-    );
-    banner.append(badge, note);
+    const note = doc.createElement('span');
+    note.id = 'waDemoModeNote';
+    note.className = 'wa-local-note';
+    leftGroup.append(badge, note);
+    topRow.append(leftGroup);
 
-    const widgetHost = global.document.createElement('div');
+    const toolsPanel = doc.createElement('details');
+    toolsPanel.id = 'waLocalToolsPanel';
+    toolsPanel.className = 'wa-local-tools';
+
+    const toolsSummary = doc.createElement('summary');
+    toolsSummary.id = 'waLocalToolsToggle';
+    toolsSummary.className = 'wa-local-tools-toggle';
+    toolsSummary.textContent = '⚙️ เครื่องมือทดสอบในเครื่อง';
+
+    const toolsBody = doc.createElement('div');
+    toolsBody.className = 'wa-local-tools-body';
+
+    const controls = doc.createElement('div');
+    controls.className = 'wa-local-tools-group';
+    controls.setAttribute('role', 'group');
+    controls.setAttribute('aria-label', 'เลือกแหล่งข้อมูลทดสอบ');
+
+    const modePublicBtn = doc.createElement('button');
+    modePublicBtn.type = 'button';
+    modePublicBtn.id = 'waModePublicBtn';
+    modePublicBtn.className = 'wa-local-btn';
+    modePublicBtn.textContent = 'ข้อมูลจากระบบ (API)';
+
+    const modeLiveBtn = doc.createElement('button');
+    modeLiveBtn.type = 'button';
+    modeLiveBtn.id = 'waModeLiveBtn';
+    modeLiveBtn.className = 'wa-local-btn';
+    modeLiveBtn.textContent = 'ข้อมูลล่าสุดจากชีต';
+
+    const modeMockBtn = doc.createElement('button');
+    modeMockBtn.type = 'button';
+    modeMockBtn.id = 'waModeMockBtn';
+    modeMockBtn.className = 'wa-local-btn';
+    modeMockBtn.textContent = 'ข้อมูลจำลอง';
+
+    const resetBtn = doc.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.id = 'waOfflineResetBtn';
+    resetBtn.className = 'wa-local-btn';
+    resetBtn.textContent = 'กลับไปใช้ข้อมูลจำลอง';
+    resetBtn.hidden = true;
+
+    controls.append(modePublicBtn, modeLiveBtn, modeMockBtn, resetBtn);
+
+    const fileRow = doc.createElement('div');
+    fileRow.className = 'wa-local-file-row';
+
+    const fileLabel = doc.createElement('label');
+    fileLabel.htmlFor = 'waOfflineFileInput';
+    fileLabel.className = 'wa-local-file-label';
+    fileLabel.textContent = 'เลือกไฟล์ (.json):';
+
+    const fileInput = doc.createElement('input');
+    fileInput.type = 'file';
+    fileInput.id = 'waOfflineFileInput';
+    fileInput.className = 'wa-local-file-input';
+    fileInput.accept = '.json,application/json';
+
+    fileRow.append(fileLabel, fileInput);
+    toolsBody.append(controls, fileRow);
+    toolsPanel.append(toolsSummary, toolsBody);
+
+    const errorBox = doc.createElement('div');
+    errorBox.id = 'waDemoFileError';
+    errorBox.className = 'wa-local-error';
+    errorBox.setAttribute('role', 'alert');
+    errorBox.hidden = true;
+
+    banner.append(topRow, toolsPanel, errorBox);
+
+    const widgetHost = doc.createElement('div');
     widgetHost.id = 'waDemoWidgetHost';
     mountRoot.replaceChildren(banner, widgetHost);
 
-    const fixedScope = activeRouteScope;
-    mountedInstance = widgetApi.mountWaterActivity(widgetHost, {
-      scope: fixedScope.type,
-      slug: fixedScope.slug,
-      loadActivity: async (params) => queryDemoActivity(fixedScope, params, new Date()),
+    bannerRefs = { banner, badge, note, errorBox, resetBtn, fileInput, modePublicBtn, modeMockBtn, modeLiveBtn, toolsPanel, widgetHost };
+    updateBannerUi('');
+
+    modePublicBtn.addEventListener('click', () => {
+      activeOfflineSummary = null;
+      activeMode = 'public-api';
+      liveStaleNotice = '';
+      liveError = null;
+      writeModePreference('public-api');
+      updateBannerUi('');
+      remountActiveWidget();
     });
+
+    modeMockBtn.addEventListener('click', () => {
+      activeOfflineSummary = null;
+      activeMode = 'mock';
+      liveStaleNotice = '';
+      liveError = null;
+      writeModePreference('mock');
+      updateBannerUi('');
+      remountActiveWidget();
+    });
+
+    modeLiveBtn.addEventListener('click', () => {
+      activeOfflineSummary = null;
+      activeMode = 'live-sheets';
+      writeModePreference('live-sheets');
+      openLiveSnapshot();
+    });
+
+    fileInput.addEventListener('change', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      try {
+        const text = typeof file.text === 'function'
+          ? await file.text()
+          : await new Promise((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ''));
+              reader.onerror = () => reject(new Error('อ่านไฟล์ไม่สำเร็จ'));
+              reader.readAsText(file);
+            });
+        const parsed = JSON.parse(text);
+        loadOfflineSummaryObject(parsed);
+      } catch (err) {
+        updateBannerUi(err instanceof SyntaxError ? 'ไฟล์ที่เลือกไม่ใช่ JSON ที่ถูกต้อง' : 'ไม่สามารถอ่านไฟล์ JSON ที่เลือกได้');
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      activeOfflineSummary = null;
+      activeMode = 'mock';
+      fileInput.value = '';
+      updateBannerUi('');
+      remountActiveWidget();
+    });
+
+    return bannerRefs;
+  }
+
+  function mountIfNeeded() {
+    if (mountedInstance) return mountedInstance;
+    if (!ensureBannerMounted()) return null;
+    if (activeMode === 'live-sheets') {
+      openLiveSnapshot();
+      return mountedInstance;
+    }
+    return remountActiveWidget();
+  }
+
+  function onTabOpen(opts = {}) {
+    if (opts && opts.alreadyOpen) {
+      return mountedInstance || mountIfNeeded();
+    }
+    if (!ensureBannerMounted()) return null;
+    if (activeMode === 'live-sheets') {
+      openLiveSnapshot();
+      return mountedInstance;
+    }
+    if (!mountedInstance) return remountActiveWidget();
     return mountedInstance;
   }
 
@@ -694,7 +1619,11 @@
     isLocalDemoHost,
     resolveRouteScope,
     queryDemoActivity,
+    validateOfflineSummary,
+    queryOfflineSummary,
+    loadOfflineSummaryObject,
     init,
     mountIfNeeded,
+    onTabOpen,
   });
 })(window);

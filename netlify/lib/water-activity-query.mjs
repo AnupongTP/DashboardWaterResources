@@ -2,12 +2,17 @@
  * Dependency-injected staff activity query handler and Thailand-timezone aggregation.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { findArea, LINE_AREAS, PROVINCE_AREA } from './line-areas.mjs';
-import { FIELD_LABELS_TH } from './water-activity-data.mjs';
+import {
+  FIELD_LABELS_TH,
+  SAFE_CHANGE_FIELDS,
+  sanitizeDeleteReason,
+} from './water-activity-data.mjs';
 
 export const PAGE_SIZE = 20;
 
@@ -16,6 +21,17 @@ const DAY_MS = 24 * 3600 * 1000;
 const VALID_SCOPES = new Set(['province', 'district', 'authority']);
 const VALID_PERIODS = new Set(['day', 'week', 'month', 'year']);
 const VALID_KINDS = new Set(['create', 'update', 'delete']);
+const PRIVATE_PHONE_RE = /(?:\+66|0)[689]\d{1}[-\s]?\d{3}[-\s]?\d{4}|\b0\d{8,9}\b/;
+const PRIVATE_EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
+const PRIVATE_LINE_ID_RE = /(?:^|[^A-Za-z0-9_])U[0-9a-f]{32,}\b/i;
+const PRIVATE_TOKEN_RE = /\bBearer\s+[A-Za-z0-9._-]{8,}\b/i;
+const NUMERIC_MEASUREMENT_FIELDS = new Set(['width', 'length', 'depth', 'depthnet', 'volume', 'lat', 'lng', 'moo']);
+const ALLOWED_SAFE_SOURCE_LABELS = new Set([
+  'อนุมัติคำขอลบโดยผู้ดูแลระบบ',
+  'ลบโดยเจ้าหน้าที่',
+  'ลบโดยผู้ดูแลระบบ',
+  'ลบโดยระบบ',
+]);
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -171,14 +187,34 @@ function normalizeStaffIdentity(auth) {
 }
 
 function resolvePageScope(scopeParam, slugParam) {
-  const scope = scopeParam || 'province';
+  const hasScope = scopeParam != null && String(scopeParam).trim() !== '';
+  const scope = hasScope ? String(scopeParam).trim() : 'province';
+  const slug = slugParam != null ? String(slugParam).trim() : '';
   if (!VALID_SCOPES.has(scope)) return null;
+  if (!hasScope && slug) return null;
   if (scope === 'province') {
-    if (slugParam && slugParam !== PROVINCE_AREA.slug) return null;
+    if (slug && slug !== PROVINCE_AREA.slug) return null;
     return PROVINCE_AREA;
   }
-  if (!slugParam) return null;
-  return findArea(scope, slugParam);
+  if (!slug) return null;
+  return findArea(scope, slug);
+}
+
+function toEffectiveScope(pageScope) {
+  if (!pageScope) return null;
+  if (pageScope.type === 'province') {
+    return { type: 'province', slug: PROVINCE_AREA.slug, name: PROVINCE_AREA.name, district: null, authority: null };
+  }
+  if (pageScope.type === 'district') {
+    return {
+      type: 'district',
+      slug: pageScope.slug,
+      name: pageScope.name,
+      district: String(pageScope.name || '').replace(/^อำเภอ/, ''),
+      authority: null,
+    };
+  }
+  return { type: 'authority', slug: pageScope.slug, name: pageScope.name, district: null, authority: pageScope.name };
 }
 
 /**
@@ -231,6 +267,15 @@ function recordInEffectiveScope(area, eff, areaRules) {
   return true;
 }
 
+function parseMooParam(raw) {
+  const text = raw === null || raw === undefined ? '' : String(raw).trim();
+  if (!text) return { ok: true, value: null };
+  if (!/^\d+$/.test(text)) return { ok: false, value: null };
+  const num = Number(text);
+  if (!Number.isSafeInteger(num) || num <= 0) return { ok: false, value: null };
+  return { ok: true, value: num };
+}
+
 function recordMatchesQueryFilters(rec, qFilters, areaRules) {
   const area = rec.area || {};
   const proxy = { tambon: area.tambon || null, moo: area.moo ?? null, localAuthority: area.localAuthority || null };
@@ -240,6 +285,13 @@ function recordMatchesQueryFilters(rec, qFilters, areaRules) {
     const canonical = areaRules.canonicalTambon(area.tambon || '');
     const want = areaRules.canonicalTambon(qFilters.tambon);
     if (!canonical || canonical !== want) return false;
+  }
+  if (qFilters.moo !== null && qFilters.moo !== undefined) {
+    const recTambon = areaRules.canonicalTambon(area.tambon || '');
+    const wantTambon = areaRules.canonicalTambon(qFilters.mooTambon || '');
+    const recMoo = areaRules.normalizeMoo(area.moo);
+    if (!recTambon || !wantTambon || recTambon !== wantTambon) return false;
+    if (recMoo === null || recMoo !== qFilters.moo) return false;
   }
   if (qFilters.waterType && (rec.waterType || 'ไม่ระบุ') !== qFilters.waterType) return false;
   return true;
@@ -295,63 +347,185 @@ function jsonResponse(status, body) {
   });
 }
 
-function sanitizeEventForResponse(ev) {
+function containsPrivateData(value) {
+  if (value === null || value === undefined) return false;
+  if (typeof value === 'object') {
+    return Array.isArray(value)
+      ? value.some((item) => containsPrivateData(item))
+      : Object.values(value).some((item) => containsPrivateData(item));
+  }
+  const text = String(value);
+  return PRIVATE_PHONE_RE.test(text) || PRIVATE_EMAIL_RE.test(text) || PRIVATE_LINE_ID_RE.test(text) || PRIVATE_TOKEN_RE.test(text);
+}
+
+function safePublicText(value) {
+  if (value === null || value === undefined || typeof value === 'object') return null;
+  const text = String(value).trim();
+  if (!text || containsPrivateData(text)) return null;
+  return text;
+}
+
+function sanitizePublicArea(area) {
+  const a = area && typeof area === 'object' ? area : {};
+  const mooNum = Number(a.moo);
   return {
-    eventId: ev.eventId,
-    kind: ev.kind,
-    occurredAt: ev.occurredAt,
-    sourceId: ev.sourceId,
-    sourceInstanceKey: ev.sourceInstanceKey,
-    name: ev.name || null,
-    area: {
-      tambon: ev.area?.tambon || null,
-      moo: ev.area?.moo ?? null,
-      localAuthority: ev.area?.localAuthority || null,
-    },
-    waterType: ev.waterType || null,
-    changes: Array.isArray(ev.changes) ? ev.changes.map((c) => ({
-      field: c.field,
-      label: c.label || FIELD_LABELS_TH[c.field] || c.field,
-      oldValue: c.redacted ? null : c.oldValue ?? null,
-      newValue: c.redacted ? null : c.newValue ?? null,
-      redacted: Boolean(c.redacted),
-    })) : [],
-    countable: Boolean(ev.countable),
-    deleteReason: ev.deleteReason ? { kind: ev.deleteReason.kind, label: ev.deleteReason.label } : null,
+    tambon: safePublicText(a.tambon),
+    moo: Number.isFinite(mooNum) && mooNum > 0 ? Math.trunc(mooNum) : null,
+    localAuthority: safePublicText(a.localAuthority),
   };
 }
 
-function sanitizePendingForResponse(p) {
+function sanitizePublicDeleteReason(dr) {
+  if (!dr || typeof dr !== 'object') return null;
+  const label = typeof dr.label === 'string' ? dr.label.trim() : '';
+  if (!label || dr.kind === 'unspecified' || label === 'ไม่ระบุเหตุผล') {
+    return { kind: 'unspecified', label: 'ไม่ระบุเหตุผล' };
+  }
+  if (dr.kind === 'source' && ALLOWED_SAFE_SOURCE_LABELS.has(label) && !containsPrivateData(label)) {
+    return { kind: 'source', label };
+  }
+  if (containsPrivateData(label)) {
+    return { kind: 'reason', label: 'ระบุเหตุผลอื่น (คัดกรองแล้ว)' };
+  }
+  return sanitizeDeleteReason(label);
+}
+
+function sanitizeChangeValue(field, val) {
+  if (val === null || val === undefined) return { ok: true, value: null };
+  if (typeof val === 'object') return { ok: false, value: null };
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { ok: false, value: null };
+    if (NUMERIC_MEASUREMENT_FIELDS.has(field)) return { ok: true, value: val };
+    if (containsPrivateData(String(val))) return { ok: false, value: null };
+    return { ok: true, value: val };
+  }
+  if (typeof val === 'boolean') return { ok: true, value: val };
+  const text = String(val).trim();
+  if (!text) return { ok: true, value: null };
+  if (containsPrivateData(text)) return { ok: false, value: null };
+  return { ok: true, value: text };
+}
+
+function publicOpaqueId(prefix, raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim();
+  if (!text) return null;
+  const hash = crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
+  return `${prefix}_${hash}`;
+}
+
+function sanitizePublicSourceId(raw) {
+  if (raw === null || raw === undefined) return null;
+  const text = String(raw).trim();
+  return /^\d{1,10}$/.test(text) ? text : null;
+}
+
+function normalizePublicField(ch) {
+  const rawField = ch && typeof ch.field === 'string' ? ch.field.trim() : '';
+  if (rawField && Object.prototype.hasOwnProperty.call(FIELD_LABELS_TH, rawField)) {
+    return { field: rawField, label: FIELD_LABELS_TH[rawField] };
+  }
+  return { field: 'other', label: 'ข้อมูลอื่น' };
+}
+
+function sanitizeEventForResponse(ev, isPublicRead = true) {
+  const rawChanges = Array.isArray(ev.changes) ? ev.changes : [];
+  const safeChanges = rawChanges.map((c) => {
+    const { field, label } = normalizePublicField(c);
+    const allowedField = SAFE_CHANGE_FIELDS.has(field);
+    if (!allowedField || (c && c.redacted)) {
+      return { field, label, oldValue: null, newValue: null, redacted: true };
+    }
+    const oldClean = sanitizeChangeValue(field, c ? c.oldValue : null);
+    const newClean = sanitizeChangeValue(field, c ? c.newValue : null);
+    if (!oldClean.ok || !newClean.ok) {
+      return { field, label, oldValue: null, newValue: null, redacted: true };
+    }
+    return {
+      field,
+      label,
+      oldValue: oldClean.value,
+      newValue: newClean.value,
+      redacted: false,
+    };
+  });
+
+  const rawEventId = ev.eventId || `${ev.kind || 'ev'}:${ev.occurredAt || ''}:${ev.sourceId || ''}`;
+  const rawInstanceKey = ev.sourceInstanceKey != null ? String(ev.sourceInstanceKey).trim() : '';
+  const useOpaque = isPublicRead || containsPrivateData(rawEventId) || containsPrivateData(rawInstanceKey);
+
   return {
-    requestId: p.requestId,
-    sourceId: p.sourceId,
-    sourceInstanceKey: p.sourceInstanceKey || null,
+    eventId: useOpaque ? publicOpaqueId('ev', rawEventId) : String(ev.eventId || ''),
+    kind: ev.kind,
+    occurredAt: ev.occurredAt,
+    sourceId: useOpaque ? sanitizePublicSourceId(ev.sourceId) : (ev.sourceId != null && !containsPrivateData(ev.sourceId) ? String(ev.sourceId) : sanitizePublicSourceId(ev.sourceId)),
+    sourceInstanceKey: rawInstanceKey ? (useOpaque ? publicOpaqueId('src', rawInstanceKey) : rawInstanceKey) : null,
+    name: safePublicText(ev.name),
+    area: sanitizePublicArea(ev.area),
+    waterType: safePublicText(ev.waterType),
+    changes: safeChanges,
+    countable: Boolean(ev.countable),
+    deleteReason: sanitizePublicDeleteReason(ev.deleteReason),
+  };
+}
+
+function sanitizePendingForResponse(p, isPublicRead = true) {
+  const rawRequestId = p.requestId || `${p.requestedAt || ''}:${p.sourceId || ''}`;
+  const rawInstanceKey = p.sourceInstanceKey != null ? String(p.sourceInstanceKey).trim() : '';
+  const useOpaque = isPublicRead || containsPrivateData(rawRequestId) || containsPrivateData(rawInstanceKey);
+
+  return {
+    requestId: useOpaque ? publicOpaqueId('req', rawRequestId) : String(p.requestId || ''),
+    sourceId: useOpaque ? sanitizePublicSourceId(p.sourceId) : (p.sourceId != null && !containsPrivateData(p.sourceId) ? String(p.sourceId) : sanitizePublicSourceId(p.sourceId)),
+    sourceInstanceKey: rawInstanceKey ? (useOpaque ? publicOpaqueId('src', rawInstanceKey) : rawInstanceKey) : null,
     requestedAt: p.requestedAt,
-    name: p.name || null,
-    area: {
-      tambon: p.area?.tambon || null,
-      moo: p.area?.moo ?? null,
-      localAuthority: p.area?.localAuthority || null,
-    },
-    waterType: p.waterType || null,
-    deleteReason: p.deleteReason ? { kind: p.deleteReason.kind, label: p.deleteReason.label } : null,
+    name: safePublicText(p.name),
+    area: sanitizePublicArea(p.area),
+    waterType: safePublicText(p.waterType),
+    deleteReason: sanitizePublicDeleteReason(p.deleteReason),
     status: 'pending',
   };
 }
 
+function sanitizeCoverageForResponse(cov) {
+  const c = cov && typeof cov === 'object' ? cov : {};
+  const cleanKind = (k) => (k && typeof k === 'object'
+    ? {
+        complete: k.complete !== false,
+        ...(typeof k.from === 'string' ? { from: k.from } : {}),
+      }
+    : undefined);
+  return {
+    ...(c.sheets && typeof c.sheets === 'object' ? {
+      sheets: {
+        current: Boolean(c.sheets.current),
+        archived: Boolean(c.sheets.archived),
+        audit: Boolean(c.sheets.audit),
+        pending: Boolean(c.sheets.pending),
+      },
+    } : {}),
+    ...(Array.isArray(c.missingSheets) ? { missingSheets: c.missingSheets.filter((s) => typeof s === 'string') } : {}),
+    ...(c.create ? { create: cleanKind(c.create) } : {}),
+    ...(c.update ? { update: cleanKind(c.update) } : {}),
+    ...(c.delete ? { delete: cleanKind(c.delete) } : {}),
+    ...(c.updatedSources ? { updatedSources: cleanKind(c.updatedSources) } : {}),
+  };
+}
+
 /**
- * Create a dependency-injected HTTP handler for staff activity queries.
+ * Create a dependency-injected HTTP handler for public or staff-scoped activity queries.
+ * When `authenticateStaff` is omitted, anonymous requests resolve directly to the canonical page scope.
  */
 export function createActivityHandler(deps = {}) {
   const {
-    authenticateStaff,
+    authenticateStaff = null,
     readActivitySnapshot,
     now = () => new Date(),
     areaRules = DEFAULT_AREA_RULES,
   } = deps;
 
-  if (typeof authenticateStaff !== 'function') {
-    throw new Error('createActivityHandler requires authenticateStaff dependency');
+  if (authenticateStaff !== null && typeof authenticateStaff !== 'function') {
+    throw new Error('createActivityHandler authenticateStaff must be a function when provided');
   }
   if (typeof readActivitySnapshot !== 'function') {
     throw new Error('createActivityHandler requires readActivitySnapshot dependency');
@@ -363,28 +537,34 @@ export function createActivityHandler(deps = {}) {
       return jsonResponse(405, { error: 'method_not_allowed' });
     }
 
-    let authResult;
-    try {
-      authResult = await authenticateStaff(request);
-    } catch (_) {
-      return jsonResponse(401, { error: 'unauthorized' });
-    }
-    const staffCheck = normalizeStaffIdentity(authResult);
-    if (staffCheck.status !== 200) {
-      return jsonResponse(staffCheck.status, { error: staffCheck.status === 401 ? 'unauthorized' : 'forbidden' });
+    let staffScope = null;
+    if (authenticateStaff) {
+      let authResult;
+      try {
+        authResult = await authenticateStaff(request);
+      } catch (_) {
+        return jsonResponse(401, { error: 'unauthorized' });
+      }
+      const staffCheck = normalizeStaffIdentity(authResult);
+      if (staffCheck.status !== 200) {
+        return jsonResponse(staffCheck.status, { error: staffCheck.status === 401 ? 'unauthorized' : 'forbidden' });
+      }
+      staffScope = staffCheck.scope;
     }
 
     const reqUrl = new URL((request && request.url) || 'http://localhost/api/waterresources/activity', 'http://localhost');
     const sp = reqUrl.searchParams;
 
-    const scopeParam = sp.get('scope') || 'province';
-    const slugParam = sp.get('slug') || '';
+    const scopeParam = sp.get('scope');
+    const slugParam = sp.get('slug');
     const pageScope = resolvePageScope(scopeParam, slugParam);
     if (!pageScope) {
       return jsonResponse(400, { error: 'invalid_scope' });
     }
 
-    const effectiveScope = intersectScope(staffCheck.scope, pageScope, areaRules);
+    const effectiveScope = staffScope
+      ? intersectScope(staffScope, pageScope, areaRules)
+      : toEffectiveScope(pageScope);
     if (!effectiveScope) {
       return jsonResponse(403, { error: 'forbidden' });
     }
@@ -415,10 +595,57 @@ export function createActivityHandler(deps = {}) {
 
     const bucketFilter = sp.get('bucket') || '';
     const fieldFilter = sp.get('field') || '';
+    const parsedMoo = parseMooParam(sp.get('moo'));
+    if (!parsedMoo.ok) {
+      return jsonResponse(400, { error: 'invalid_moo' });
+    }
+
+    const authTambons = effectiveScope.authority ? (areaRules.tambonsForAuthority(effectiveScope.authority) || []) : null;
+    const isSingleTambonAuth = Boolean(authTambons && authTambons.length === 1);
+    const rawTambon = sp.get('tambon') != null ? String(sp.get('tambon')).trim() : '';
+    const normTambon = rawTambon ? areaRules.canonicalTambon(rawTambon) : '';
+    if (effectiveScope.authority && normTambon && !authTambons.includes(normTambon)) {
+      return jsonResponse(400, { error: 'invalid_filter' });
+    }
+
+    const qDistrict = sp.get('district') || '';
+    const qAuthority = sp.get('authority') || '';
+    let mooTambon = '';
+    if (parsedMoo.value !== null) {
+      if (isSingleTambonAuth) {
+        mooTambon = authTambons[0];
+      } else {
+        if (!normTambon || !areaRules.districtForTambon(normTambon)) {
+          return jsonResponse(400, { error: 'invalid_filter' });
+        }
+        if (effectiveScope.district && areaRules.districtForTambon(normTambon) !== effectiveScope.district) {
+          return jsonResponse(400, { error: 'invalid_filter' });
+        }
+        if (effectiveScope.authority && !authTambons.includes(normTambon)) {
+          return jsonResponse(400, { error: 'invalid_filter' });
+        }
+        if (qDistrict) {
+          const normQDist = areaRules.normalizeDistrict(qDistrict);
+          if (!normQDist || areaRules.districtForTambon(normTambon) !== normQDist) {
+            return jsonResponse(400, { error: 'invalid_filter' });
+          }
+        }
+        if (qAuthority) {
+          const authList = areaRules.tambonsForAuthority(qAuthority) || [];
+          if (!authList.includes(normTambon)) {
+            return jsonResponse(400, { error: 'invalid_filter' });
+          }
+        }
+        mooTambon = normTambon;
+      }
+    }
+
     const qFilters = {
-      district: sp.get('district') || '',
-      authority: sp.get('authority') || '',
-      tambon: sp.get('tambon') || '',
+      district: qDistrict,
+      authority: qAuthority,
+      tambon: normTambon,
+      moo: parsedMoo.value,
+      mooTambon,
       waterType: sp.get('waterType') || '',
     };
 
@@ -435,26 +662,46 @@ export function createActivityHandler(deps = {}) {
 
     // Step 1: enforce staff + page effective scope across all events and pending requests.
     const scopedEvents = snapshot.events.filter((ev) => recordInEffectiveScope(ev.area, effectiveScope, areaRules));
-    const scopedPending = (Array.isArray(snapshot.pending) ? snapshot.pending : []).filter(
-      (p) => recordInEffectiveScope(p.area, effectiveScope, areaRules) && recordMatchesQueryFilters(p, qFilters, areaRules),
+    const scopedPendingInScope = (Array.isArray(snapshot.pending) ? snapshot.pending : []).filter(
+      (p) => recordInEffectiveScope(p.area, effectiveScope, areaRules),
     );
+    const scopedPending = scopedPendingInScope.filter((p) => recordMatchesQueryFilters(p, qFilters, areaRules));
 
-    // Collect available filter options inside effectiveScope before narrowing by query filters.
+    // Collect available filter options inside effectiveScope before narrowing by moo/waterType query filters.
     const filterSetDistricts = new Set();
     const filterSetAuthorities = new Set();
     const filterSetTambons = new Set();
+    const filterSetMoos = new Set();
     const filterSetTypes = new Set();
-    scopedEvents.forEach((ev) => {
-      const a = ev.area || {};
-      if (a.tambon) {
-        const d = areaRules.districtForTambon(a.tambon);
-        if (d) filterSetDistricts.add(d);
-        filterSetTambons.add(areaRules.canonicalTambon(a.tambon));
+    const mooOptionTambon = isSingleTambonAuth ? authTambons[0] : (normTambon || '');
+    const collectOptionsFromItem = (item, includeEventsOnly) => {
+      const a = item.area || {};
+      const itemTambon = a.tambon ? areaRules.canonicalTambon(a.tambon) : '';
+      const proxy = { tambon: a.tambon || null, moo: a.moo ?? null, localAuthority: a.localAuthority || null };
+      if (includeEventsOnly) {
+        if (a.tambon) {
+          const d = areaRules.districtForTambon(a.tambon);
+          if (d) filterSetDistricts.add(d);
+          const safeTb = safePublicText(itemTambon);
+          if (safeTb) filterSetTambons.add(safeTb);
+        }
+        const res = areaRules.resolveAuthority(proxy);
+        if (res && res.authority) filterSetAuthorities.add(res.authority);
+        const safeType = safePublicText(item.waterType);
+        if (safeType) filterSetTypes.add(safeType);
       }
-      const res = areaRules.resolveAuthority({ tambon: a.tambon || null, moo: a.moo ?? null, localAuthority: a.localAuthority || null });
-      if (res && res.authority) filterSetAuthorities.add(res.authority);
-      if (ev.waterType) filterSetTypes.add(ev.waterType);
-    });
+      if (mooOptionTambon && itemTambon === mooOptionTambon) {
+        const matchesParentArea =
+          (!qFilters.district || areaRules.recordMatchesDistrict(proxy, qFilters.district)) &&
+          (!qFilters.authority || areaRules.recordMatchesAuthority(proxy, qFilters.authority));
+        if (matchesParentArea) {
+          const m = areaRules.normalizeMoo(a.moo);
+          if (m !== null) filterSetMoos.add(m);
+        }
+      }
+    };
+    scopedEvents.forEach((ev) => collectOptionsFromItem(ev, true));
+    scopedPendingInScope.forEach((p) => collectOptionsFromItem(p, false));
 
     if (effectiveScope.district) {
       filterSetDistricts.clear();
@@ -463,6 +710,8 @@ export function createActivityHandler(deps = {}) {
     if (effectiveScope.authority) {
       filterSetAuthorities.clear();
       filterSetAuthorities.add(effectiveScope.authority);
+      filterSetTambons.clear();
+      authTambons.forEach((t) => filterSetTambons.add(t));
     }
 
     const matchedEvents = scopedEvents.filter((ev) => recordMatchesQueryFilters(ev, qFilters, areaRules));
@@ -560,14 +809,14 @@ export function createActivityHandler(deps = {}) {
     curEvents.forEach((ev) => {
       if (ev.kind === 'update') {
         (ev.changes || []).forEach((ch) => {
-          const fk = ch.field || 'unknown';
-          if (!fieldMap.has(fk)) fieldMap.set(fk, { field: fk, label: ch.label || FIELD_LABELS_TH[fk] || fk, count: 0 });
+          const { field: fk, label: fl } = normalizePublicField(ch);
+          if (!fieldMap.has(fk)) fieldMap.set(fk, { field: fk, label: fl, count: 0 });
           fieldMap.get(fk).count += 1;
         });
       }
       if (!ev.countable) return;
       const aLbl = areaDisplayLabel(ev.area, effectiveScope, areaRules);
-      const tLbl = ev.waterType || 'ไม่ระบุ';
+      const tLbl = safePublicText(ev.waterType) || 'ไม่ระบุ';
       const ag = bumpGroup(areaMap, aLbl);
       const tg = bumpGroup(typeMap, tLbl);
       const prop = ev.kind === 'create' ? 'created' : ev.kind === 'update' ? 'updated' : 'deleted';
@@ -585,11 +834,12 @@ export function createActivityHandler(deps = {}) {
     const drillEvents = curEvents.filter((ev) => {
       if (kindFilter && ev.kind !== kindFilter) return false;
       if (bucketFilter && bucketForOccurredAt(ev.occurredAt, period) !== bucketFilter) return false;
-      if (fieldFilter && !(ev.changes || []).some((c) => c.field === fieldFilter)) return false;
+      if (fieldFilter && !(ev.changes || []).some((c) => normalizePublicField(c).field === fieldFilter)) return false;
       return true;
     });
 
-    const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE).map(sanitizeEventForResponse);
+    const isPublicRead = !authenticateStaff;
+    const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE).map((ev) => sanitizeEventForResponse(ev, isPublicRead));
     const nextCursor = offset + pageItems.length < drillEvents.length ? String(offset + pageItems.length) : null;
 
     return jsonResponse(200, {
@@ -601,7 +851,7 @@ export function createActivityHandler(deps = {}) {
       range: { start: periods.range.start, end: periods.range.end, period: periods.period, anchor: periods.anchor },
       previousRange: { start: periods.previousRange.start, end: periods.previousRange.end },
       updatedAt: snapshot.generatedAt || null,
-      coverage: snapshot.coverage || {},
+      coverage: sanitizeCoverageForResponse(snapshot.coverage),
       totals,
       trend,
       byArea,
@@ -616,12 +866,13 @@ export function createActivityHandler(deps = {}) {
       },
       pending: {
         total: scopedPending.length,
-        items: scopedPending.map(sanitizePendingForResponse),
+        items: scopedPending.map((p) => sanitizePendingForResponse(p, isPublicRead)),
       },
       filters: {
         districts: Array.from(filterSetDistricts).sort((a, b) => a.localeCompare(b, 'th')),
         authorities: Array.from(filterSetAuthorities).sort((a, b) => a.localeCompare(b, 'th')),
         tambons: Array.from(filterSetTambons).sort((a, b) => a.localeCompare(b, 'th')),
+        moos: Array.from(filterSetMoos).sort((a, b) => a - b),
         waterTypes: Array.from(filterSetTypes).sort((a, b) => a.localeCompare(b, 'th')),
       },
     });

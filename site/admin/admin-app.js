@@ -6,7 +6,7 @@
     { group: 'สถานะ', id: 'status', icon: '📡', label: 'สถานะระบบ', hash: '#status' },
     { group: 'ลิงก์ระบบ', id: 'links', icon: '🔗', label: 'ระบบอื่น', hash: '#links' },
     { group: 'บริหาร', id: 'admins', icon: '🛡️', label: 'ผู้ดูแลระบบ (SA)', hash: '#admins' },
-    { group: 'บริหาร', id: 'accounts', icon: '👥', label: 'บัญชีผู้ใช้', hash: '#accounts', soon: true },
+    { group: 'บริหาร', id: 'accounts', icon: '👥', label: 'บัญชีผู้ใช้', hash: '#accounts' },
     { group: 'บริหาร', id: 'deletes', icon: '🗑️', label: 'คำขอลบ', hash: '#deletes' },
     { group: 'บริหาร', id: 'log', icon: '📜', label: 'Log', hash: '#log' },
   ];
@@ -21,6 +21,7 @@
   const LOG_ACTIONS = [
     'เพิ่ม', 'แก้ไข', 'ขอลบ', 'ยกเลิกคำขอลบ', 'อนุมัติลบ', 'ไม่อนุมัติ', 'ลบ',
     'เข้าระบบ admin', 'ผูก SA', 'ถอด SA', 'ออกรหัสเชิญ', 'ยกเลิกรหัสเชิญ',
+    'สร้างบัญชี', 'รีเซ็ตรหัส', 'ปิดใช้งาน', 'เปิดใช้งาน',
   ];
 
   const SYSTEM_LINKS = [
@@ -1350,6 +1351,459 @@
     fetchLogPage(false);
   }
 
+  function renderAccountsView(container) {
+    const wrap = el('div', 'sa-admins-wrap');
+
+    const topCard = el('section', 'sa-card');
+    const bar = el('div', 'sa-admins-bar');
+    const heading = el('div', 'sa-admins-heading');
+    const title = el('h2', 'sa-card-title', '👥 บัญชีผู้ใช้');
+    const summary = el('div', 'sa-card-meta', 'กำลังโหลด…');
+    heading.append(title, summary);
+
+    const createBtn = el('button', 'sa-btn-primary', '➕ สร้างบัญชี');
+    createBtn.type = 'button';
+    createBtn.setAttribute('data-sa-action', 'open-create-account');
+    createBtn.disabled = true;
+    bar.append(heading, createBtn);
+
+    const toolbar = el('div', 'sa-account-toolbar');
+    const searchWrap = el('div', 'sa-filter-field sa-account-search');
+    const searchLbl = el('label', 'sa-field-lbl', 'ค้นหา');
+    searchLbl.style.marginBottom = '0';
+    const searchIn = el('input', 'sa-text-input');
+    searchIn.type = 'search';
+    searchIn.placeholder = 'ชื่อผู้ใช้, ชื่อที่แสดง, พื้นที่…';
+    searchWrap.append(searchLbl, searchIn);
+
+    const statusWrap = el('div', 'sa-filter-field sa-account-filter');
+    const statusLbl = el('label', 'sa-field-lbl', 'สถานะ');
+    statusLbl.style.marginBottom = '0';
+    const statusSel = el('select', 'sa-select');
+    [['all', 'ทั้งหมด'], ['ACTIVE', 'ใช้งาน'], ['DISABLED', 'ปิดใช้งาน']].forEach(([v, t]) => {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = t;
+      statusSel.append(o);
+    });
+    statusWrap.append(statusLbl, statusSel);
+    toolbar.append(searchWrap, statusWrap);
+
+    const bannerSlot = el('div');
+    topCard.append(bar, toolbar, bannerSlot);
+
+    const listCard = el('section', 'sa-card');
+    listCard.setAttribute('data-sa-card', 'accounts-list');
+    const listBody = el('div', '', 'กำลังโหลด…');
+    listCard.append(listBody);
+
+    wrap.append(topCard, listCard);
+    container.replaceChildren(wrap);
+
+    let allAccounts = [];
+    let allAreas = [];
+
+    function showBanner(kind, text) {
+      if (!text) {
+        bannerSlot.replaceChildren();
+        return;
+      }
+      const cls = kind === 'ok' ? 'sa-strip is-ok' : 'sa-strip is-warn';
+      const box = el('div', cls, text);
+      box.setAttribute('role', 'status');
+      box.setAttribute('aria-live', 'polite');
+      bannerSlot.replaceChildren(box);
+    }
+
+    function sheetMessage(sheet) {
+      if (sheet === 'ok') return '✅ อัปเดตชีตแล้ว';
+      if (sheet === 'no_row') return 'ℹ️ ชีตยังไม่มีแถวบัญชีนี้ — จะสร้างในรอบรวมบัญชี DE';
+      if (sheet === 'exists') return '⚠️ ชีตมีชื่อผู้ใช้นี้อยู่แล้ว — ตรวจแถวในชีตเอง';
+      return '⚠️ ชีตยังไม่อัปเดต — รหัสใหม่ใช้ได้แล้ว';
+    }
+
+    function openPasswordModal({ username, password, sheet, isCreate }) {
+      const prev = document.querySelector('.sa-modal-backdrop');
+      if (prev) prev.remove();
+
+      const backdrop = el('div', 'sa-modal-backdrop');
+      const dialog = el('div', 'sa-modal-card');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('data-sa-modal', 'password');
+
+      const h2 = el('h2', 'sa-card-title', isCreate ? `🔑 รหัสผ่านบัญชีใหม่ (${username})` : `🔑 รหัสผ่านใหม่ (${username})`);
+      const warn = el('div', 'sa-strip is-warn', 'รหัสนี้จะแสดงครั้งเดียว — คัดลอกเก็บไว้ก่อนปิด');
+
+      const codeRow = el('div', 'sa-code-row');
+      const pwBox = el('code', 'sa-code-box', password);
+      const copyBtn = el('button', 'sa-btn-primary', '📋 คัดลอก');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', () => copyWithFeedback(copyBtn, password, 'คัดลอกแล้ว ✓'));
+      codeRow.append(pwBox, copyBtn);
+
+      const sheetLine = el('div', 'sa-card-meta', sheetMessage(sheet));
+
+      const actions = el('div', 'sa-modal-actions');
+      const closeBtn = el('button', 'sa-btn-ghost', 'ปิด');
+      closeBtn.type = 'button';
+      closeBtn.setAttribute('data-sa-action', 'close-modal');
+
+      const close = () => {
+        document.removeEventListener('keydown', onEsc);
+        pwBox.textContent = '';
+        backdrop.remove();
+      };
+      const onEsc = (e) => {
+        if (e.key === 'Escape') close();
+      };
+      closeBtn.addEventListener('click', close);
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close();
+      });
+      document.addEventListener('keydown', onEsc);
+
+      actions.append(closeBtn);
+      dialog.append(h2, warn, codeRow, sheetLine, actions);
+      backdrop.append(dialog);
+      document.body.append(backdrop);
+      closeBtn.focus();
+    }
+
+    function openCreateModal() {
+      const prev = document.querySelector('.sa-modal-backdrop');
+      if (prev) prev.remove();
+
+      const backdrop = el('div', 'sa-modal-backdrop');
+      const dialog = el('div', 'sa-modal-card');
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('data-sa-modal', 'create-account');
+
+      const h2 = el('h2', 'sa-card-title', '➕ สร้างบัญชีผู้ใช้ใหม่');
+      const form = el('form', 'sa-gate-form');
+
+      const fUser = el('div', 'sa-filter-field');
+      const lUser = el('label', 'sa-field-lbl', 'ชื่อผู้ใช้');
+      const inUser = el('input', 'sa-text-input');
+      inUser.name = 'username';
+      inUser.required = true;
+      inUser.autocomplete = 'off';
+      inUser.placeholder = 'เช่น test-area-1';
+      fUser.append(lUser, inUser);
+
+      const fDisp = el('div', 'sa-filter-field');
+      const lDisp = el('label', 'sa-field-lbl', 'ชื่อที่แสดง');
+      const inDisp = el('input', 'sa-text-input');
+      inDisp.name = 'displayName';
+      inDisp.required = true;
+      inDisp.placeholder = 'ชื่อหน่วยงาน / เจ้าหน้าที่';
+      fDisp.append(lDisp, inDisp);
+
+      const fArea = el('div', 'sa-filter-field');
+      const lArea = el('label', 'sa-field-lbl', 'พื้นที่รับผิดชอบ');
+      const selArea = el('select', 'sa-select');
+      selArea.name = 'areaCode';
+      selArea.required = true;
+      const defOpt = document.createElement('option');
+      defOpt.value = '';
+      defOpt.textContent = '-- เลือกพื้นที่ --';
+      selArea.append(defOpt);
+      allAreas.forEach((ar) => {
+        const o = document.createElement('option');
+        o.value = ar.code;
+        o.textContent = ar.label || ar.code;
+        selArea.append(o);
+      });
+      fArea.append(lArea, selArea);
+
+      const errMsg = el('div', 'sa-msg');
+      errMsg.setAttribute('role', 'status');
+      errMsg.setAttribute('aria-live', 'polite');
+
+      const actions = el('div', 'sa-modal-actions');
+      const cancelBtn = el('button', 'sa-btn-ghost', 'ยกเลิก');
+      cancelBtn.type = 'button';
+      cancelBtn.setAttribute('data-sa-action', 'close-modal');
+      const submitBtn = el('button', 'sa-btn-primary', 'สร้างบัญชี');
+      submitBtn.type = 'submit';
+      actions.append(cancelBtn, submitBtn);
+
+      const close = () => {
+        document.removeEventListener('keydown', onEsc);
+        backdrop.remove();
+      };
+      const onEsc = (e) => {
+        if (e.key === 'Escape') close();
+      };
+      cancelBtn.addEventListener('click', close);
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close();
+      });
+      document.addEventListener('keydown', onEsc);
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const username = inUser.value.trim();
+        const displayName = inDisp.value.trim();
+        const areaCode = selArea.value.trim();
+        if (!username || !displayName || !areaCode) {
+          errMsg.textContent = 'กรุณากรอกข้อมูลให้ครบถ้วน';
+          return;
+        }
+        submitBtn.disabled = true;
+        cancelBtn.disabled = true;
+        errMsg.textContent = '';
+        try {
+          const res = await apiJson('/api/admin/accounts', {
+            method: 'POST',
+            auth: true,
+            body: { action: 'create', username, displayName, areaCode },
+          });
+          if (res.status === 401) { close(); handleUnauthorized(); return; }
+          if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { close(); boot(); return; }
+          if (!res.ok) {
+            const err = res.body && res.body.error;
+            if (err === 'USERNAME_IN_USE') errMsg.textContent = 'ชื่อผู้ใช้นี้มีอยู่แล้ว';
+            else if (err === 'outcome_unknown' || (res.status >= 500 && res.status !== 503)) errMsg.textContent = 'ไม่แน่ใจว่าสร้างสำเร็จหรือไม่ — ปิดหน้าต่างนี้แล้วดูในรายการ ถ้ามีบัญชีนี้แล้วให้กด 🔑 รีเซ็ตรหัส เพื่อรับรหัส';
+            else if (res.status === 503) errMsg.textContent = 'ยังไม่ได้ตั้งค่าเชื่อมต่อ Supabase';
+            else errMsg.textContent = 'ไม่สามารถสร้างบัญชีได้ กรุณาลองใหม่';
+            submitBtn.disabled = false;
+            cancelBtn.disabled = false;
+            return;
+          }
+          close();
+          openPasswordModal({
+            username: (res.body.user && res.body.user.username) || username,
+            password: res.body.password,
+            sheet: res.body.sheet,
+            isCreate: true,
+          });
+          loadAccounts(true);
+        } catch (_) {
+          errMsg.textContent = 'เชื่อมต่อระบบไม่สำเร็จ กรุณาลองใหม่';
+          submitBtn.disabled = false;
+          cancelBtn.disabled = false;
+        }
+      });
+
+      form.append(fUser, fDisp, fArea, errMsg, actions);
+      dialog.append(h2, form);
+      backdrop.append(dialog);
+      document.body.append(backdrop);
+      inUser.focus();
+    }
+
+    function handleAccountActionError(res) {
+      const err = res.body && res.body.error;
+      if (res.status === 409 && err === 'CONFLICT') {
+        showBanner('warn', 'ข้อมูลบัญชีเปลี่ยนแล้ว — โหลดรายการใหม่');
+        loadAccounts(true);
+        return true;
+      }
+      if (err === 'outcome_unknown' || (res.status >= 500 && res.status !== 503)) {
+        showBanner('warn', 'ไม่แน่ใจว่าสำเร็จหรือไม่ — กดอีกครั้งเพื่อให้ได้รหัสที่ใช้ได้แน่นอน');
+        return true;
+      }
+      if (res.status === 503) {
+        showBanner('warn', 'ยังไม่ได้ตั้งค่าเชื่อมต่อ Supabase');
+        return true;
+      }
+      return false;
+    }
+
+    function triggerReset(acc) {
+      openConfirmModal({
+        title: 'ยืนยันการรีเซ็ตรหัสผ่าน',
+        message: `รีเซ็ตรหัสของ ${acc.username}? รหัสเดิมจะใช้ไม่ได้ทันที`,
+        confirmLabel: 'รีเซ็ตรหัส',
+        onConfirm: async ({ close, setError }) => {
+          const res = await apiJson('/api/admin/accounts', {
+            method: 'POST',
+            auth: true,
+            body: { action: 'reset', userId: acc.userId, expectedVersion: acc.recordVersion },
+          });
+          if (res.status === 401) { close(); handleUnauthorized(); return; }
+          if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { close(); boot(); return; }
+          if (!res.ok) {
+            if (handleAccountActionError(res)) { close(); return; }
+            setError('ไม่สามารถรีเซ็ตรหัสได้ กรุณาลองใหม่');
+            return;
+          }
+          close();
+          openPasswordModal({
+            username: acc.username,
+            password: res.body.password,
+            sheet: res.body.sheet,
+            isCreate: false,
+          });
+          loadAccounts(true);
+        },
+      });
+    }
+
+    function triggerToggleStatus(acc) {
+      const isActive = acc.status === 'ACTIVE';
+      openConfirmModal({
+        title: isActive ? 'ยืนยันการปิดใช้งานบัญชี' : 'ยืนยันการเปิดใช้งานบัญชี',
+        message: isActive
+          ? `ปิดใช้งาน ${acc.username}? จะเข้าระบบประปาและ DE ไม่ได้ และหยุดรับแจ้งเตือน LINE`
+          : `เปิดใช้งาน ${acc.username}?`,
+        confirmLabel: isActive ? 'ปิดใช้งาน' : 'เปิดใช้งาน',
+        onConfirm: async ({ close, setError }) => {
+          const res = await apiJson('/api/admin/accounts', {
+            method: 'POST',
+            auth: true,
+            body: { action: isActive ? 'disable' : 'enable', userId: acc.userId, expectedVersion: acc.recordVersion },
+          });
+          if (res.status === 401) { close(); handleUnauthorized(); return; }
+          if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { close(); boot(); return; }
+          if (!res.ok) {
+            if (handleAccountActionError(res)) { close(); return; }
+            setError('ไม่สามารถเปลี่ยนสถานะบัญชีได้ กรุณาลองใหม่');
+            return;
+          }
+          close();
+          showBanner('ok', `${isActive ? 'ปิดใช้งาน' : 'เปิดใช้งาน'} ${acc.username} เรียบร้อย · ${sheetMessage(res.body.sheet)}`);
+          loadAccounts(true);
+        },
+      });
+    }
+
+    function makeActionButtons(acc) {
+      const box = el('div', 'sa-row-actions');
+      const resetBtn = el('button', 'sa-btn-ghost sa-btn-sm', '🔑 รีเซ็ตรหัส');
+      resetBtn.type = 'button';
+      resetBtn.setAttribute('data-sa-action', 'reset');
+      resetBtn.addEventListener('click', () => triggerReset(acc));
+      box.append(resetBtn);
+
+      if (acc.role !== 'ADMIN') {
+        const isActive = acc.status === 'ACTIVE';
+        const toggleBtn = el(
+          'button',
+          `${isActive ? 'sa-btn-danger-outline' : 'sa-btn-ghost'} sa-btn-sm`,
+          isActive ? '⛔ ปิดใช้งาน' : '✅ เปิดใช้งาน',
+        );
+        toggleBtn.type = 'button';
+        toggleBtn.setAttribute('data-sa-action', 'toggle-status');
+        toggleBtn.addEventListener('click', () => triggerToggleStatus(acc));
+        box.append(toggleBtn);
+      }
+      return box;
+    }
+
+    function renderFiltered() {
+      const q = searchIn.value.trim().toLowerCase();
+      const st = statusSel.value;
+      const rows = allAccounts.filter((a) => {
+        if (st !== 'all' && a.status !== st) return false;
+        if (q) {
+          const hay = [a.username, a.displayName, a.areaCode, a.areaLabel, a.district].filter(Boolean).join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      summary.textContent = `บัญชีทั้งหมด ${allAccounts.length} บัญชี (แสดง ${rows.length})`;
+
+      if (!rows.length) {
+        listBody.replaceChildren(el('div', 'sa-empty', 'ไม่พบบัญชีที่ตรงกับเงื่อนไข'));
+        return;
+      }
+
+      const tableWrap = el('div', 'sa-table-wrap');
+      const table = el('table', 'sa-account-table');
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      ['ชื่อผู้ใช้', 'ชื่อที่แสดง', 'บทบาท', 'พื้นที่', 'สถานะ', 'เข้าใช้ล่าสุด', 'จัดการ'].forEach((h) => {
+        htr.append(el('th', '', h));
+      });
+      thead.append(htr);
+
+      const tbody = document.createElement('tbody');
+      rows.forEach((a) => {
+        const tr = document.createElement('tr');
+        tr.append(
+          el('td', '', a.username || '-'),
+          el('td', '', a.displayName || '-'),
+          el('td', '', a.role === 'ADMIN' ? 'ผู้ดูแล (ADMIN)' : 'เจ้าหน้าที่พื้นที่'),
+          el('td', '', a.areaLabel || a.district || '-'),
+        );
+        const stTd = document.createElement('td');
+        stTd.append(el('span', `sa-badge ${a.status === 'ACTIVE' ? 'is-ok' : 'is-warn'}`, a.status === 'ACTIVE' ? 'ใช้งาน' : 'ปิดใช้งาน'));
+        tr.append(stTd, el('td', '', fmtDateTime(a.lastLoginAt)));
+        const actTd = document.createElement('td');
+        actTd.append(makeActionButtons(a));
+        tr.append(actTd);
+        tbody.append(tr);
+      });
+      table.append(thead, tbody);
+      tableWrap.append(table);
+
+      const cardsWrap = el('div', 'sa-account-cards');
+      rows.forEach((a) => {
+        const card = el('article', 'sa-account-card');
+        const head = el('div', 'sa-log-head');
+        const left = el('div', 'sa-log-head-left');
+        left.append(
+          el('strong', '', a.username || '-'),
+          el('span', `sa-badge ${a.status === 'ACTIVE' ? 'is-ok' : 'is-warn'}`, a.status === 'ACTIVE' ? 'ใช้งาน' : 'ปิดใช้งาน'),
+        );
+        head.append(left, el('span', 'sa-badge is-neutral', a.role === 'ADMIN' ? 'ADMIN' : 'พื้นที่'));
+        card.append(
+          head,
+          el('div', 'sa-card-meta', `ชื่อที่แสดง: ${a.displayName || '-'}`),
+          el('div', 'sa-card-meta', `พื้นที่: ${a.areaLabel || a.district || '-'}`),
+          el('div', 'sa-card-meta', `เข้าใช้ล่าสุด: ${fmtDateTime(a.lastLoginAt)}`),
+          makeActionButtons(a),
+        );
+        cardsWrap.append(card);
+      });
+
+      listBody.replaceChildren(tableWrap, cardsWrap);
+    }
+
+    async function loadAccounts(keepBanner = false) {
+      if (!keepBanner) showBanner('', '');
+      createBtn.disabled = true;
+      summary.textContent = 'กำลังโหลด…';
+      listBody.replaceChildren(el('div', 'sa-empty', 'กำลังโหลด…'));
+      try {
+        const res = await apiJson('/api/admin/accounts', { auth: true });
+        if (!container.isConnected) return;
+        if (res.status === 401) { handleUnauthorized(); return; }
+        if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { boot(); return; }
+        if (!res.ok || !res.body) {
+          const msg = res.status === 503
+            ? 'ยังไม่ได้ตั้งค่าเชื่อมต่อ Supabase'
+            : 'ไม่สามารถโหลดบัญชีผู้ใช้ได้';
+          summary.textContent = msg;
+          const retryBtn = el('button', 'sa-btn-ghost', 'ลองใหม่');
+          retryBtn.type = 'button';
+          retryBtn.addEventListener('click', () => loadAccounts(false));
+          listBody.replaceChildren(el('div', 'sa-msg', msg), retryBtn);
+          return;
+        }
+        allAccounts = Array.isArray(res.body.accounts) ? res.body.accounts : [];
+        allAreas = Array.isArray(res.body.areas) ? res.body.areas : [];
+        createBtn.disabled = false;
+        renderFiltered();
+      } catch (_) {
+        if (!container.isConnected) return;
+        summary.textContent = 'เชื่อมต่อระบบไม่สำเร็จ';
+        const retryBtn = el('button', 'sa-btn-ghost', 'ลองใหม่');
+        retryBtn.type = 'button';
+        retryBtn.addEventListener('click', () => loadAccounts(false));
+        listBody.replaceChildren(el('div', 'sa-msg', 'เชื่อมต่อระบบไม่สำเร็จ'), retryBtn);
+      }
+    }
+
+    searchIn.addEventListener('input', renderFiltered);
+    statusSel.addEventListener('change', renderFiltered);
+    createBtn.addEventListener('click', openCreateModal);
+    loadAccounts(false);
+  }
+
   function renderShell() {
     const current = activeNavItem();
     const shell = el('div', 'sa-shell');
@@ -1484,6 +1938,7 @@
     else if (current.id === 'status') renderStatusView(content);
     else if (current.id === 'links') renderLinksView(content);
     else if (current.id === 'admins') renderAdminsView(content);
+    else if (current.id === 'accounts') renderAccountsView(content);
     else if (current.id === 'deletes') renderDeletesView(content);
     else if (current.id === 'log') renderLogView(content);
     else renderSoonView(content, current);

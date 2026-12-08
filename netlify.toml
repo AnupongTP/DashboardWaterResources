@@ -127,6 +127,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/admin/accounts"
+  to = "/.netlify/functions/admin-accounts"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/near-weather"
   to = "/.netlify/functions/near-weather"
   status = 200

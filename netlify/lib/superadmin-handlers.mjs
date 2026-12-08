@@ -1,4 +1,5 @@
 import { adminKey, isProtectedAdmin, maskUserId, publicId } from './superadmin-store.mjs';
+import { generateAccountPassword } from './superadmin-password.mjs';
 import {
   PAGE_SIZE,
   filterRows,
@@ -455,5 +456,191 @@ export function createAdminDeletesHandler(deps) {
     }
 
     return jsonRes(200, { ok: true });
+  };
+}
+
+function mapGasSheetResult(gasRes) {
+  if (gasRes && gasRes.ok) return 'ok';
+  const err = gasRes && gasRes.error;
+  if (err === 'no_row') return 'no_row';
+  if (err === 'exists') return 'exists';
+  return 'error';
+}
+
+// Netlify sync functions stop at 10 s. Supabase + GAS run back to back, so GAS only gets what is
+// left of an 8.5 s budget (min 1.5 s): a slow Sheet must never kill the function after Supabase
+// already changed the password (the response carrying it would be lost).
+const ACCOUNTS_BUDGET_MS = 8500;
+function gasTimeoutLeft(startedAt, now = Date.now()) {
+  return Math.max(1500, ACCOUNTS_BUDGET_MS - (now - startedAt));
+}
+
+export function createAdminAccountsHandler(deps) {
+  return async function handleAdminAccounts(request) {
+    const startedAt = Date.now();
+    const auth = await requireSuperadmin(request, ['GET', 'POST'], deps);
+    if (auth.error) return auth.error;
+    const { claims, method, store } = auth;
+    const supabase = deps.supabase;
+    const gas = deps.gas;
+    const generatePassword = deps.generatePassword || generateAccountPassword;
+
+    if (method === 'GET') {
+      const res = supabase ? await supabase.call('superadmin.accounts.list', {}) : { ok: false, error: 'not_configured' };
+      if (!res || !res.ok) {
+        if (res && res.error === 'not_configured') {
+          return jsonRes(503, { ok: false, error: 'supabase_not_configured' });
+        }
+        return jsonRes(502, { ok: false, error: res && res.error === 'timeout' ? 'timeout' : 'supabase_error' });
+      }
+      return jsonRes(200, {
+        ok: true,
+        accounts: Array.isArray(res.data && res.data.accounts) ? res.data.accounts : [],
+        areas: Array.isArray(res.data && res.data.areas) ? res.data.areas : [],
+      });
+    }
+
+    const body = await parseJsonObject(request);
+    const action = body && typeof body.action === 'string' ? body.action.trim() : '';
+    const sbActor = { name: claims.name || '', maskedLineId: maskUserId(claims.userId) };
+    const gasActorName = claims.name || maskUserId(claims.userId) || 'ผู้ดูแลระบบ';
+
+    if (action === 'create') {
+      const username = body && typeof body.username === 'string' ? body.username.trim() : '';
+      const displayName = body && typeof body.displayName === 'string' ? body.displayName.trim() : '';
+      const areaCode = body && typeof body.areaCode === 'string' ? body.areaCode.trim() : '';
+      if (!username || username.length > 64 || !displayName || displayName.length > 100 || !areaCode || areaCode.length > 32) {
+        return jsonRes(400, { ok: false, error: 'invalid_request' });
+      }
+      const password = generatePassword();
+      const sbRes = supabase
+        ? await supabase.call('superadmin.accounts.create', { username, displayName, areaCode, password, actor: sbActor })
+        : { ok: false, error: 'not_configured' };
+      if (!sbRes || !sbRes.ok) {
+        const err = sbRes && sbRes.error;
+        if (err === 'not_configured') return jsonRes(503, { ok: false, error: 'supabase_not_configured' });
+        if (err === 'USERNAME_IN_USE') return jsonRes(409, { ok: false, error: 'USERNAME_IN_USE' });
+        if (err === 'FORBIDDEN') return jsonRes(403, { ok: false, error: 'forbidden_target' });
+        if (err === 'VALIDATION_FAILED' || err === 'ACCOUNT_AREA_REQUIRED') return jsonRes(400, { ok: false, error: err });
+        return jsonRes(502, { ok: false, error: 'outcome_unknown' });
+      }
+
+      const createdUser = (sbRes.data && sbRes.data.user) || { username, displayName, areaCode };
+      const gasRes = gas
+        ? await gas.call('users.create', {
+            username: createdUser.username || username,
+            displayName: createdUser.displayName || displayName,
+            password,
+            areaCode: createdUser.areaCode || areaCode,
+            createdBy: gasActorName,
+          }, { timeoutMs: gasTimeoutLeft(startedAt) })
+        : { ok: false, error: 'not_configured' };
+      const sheet = mapGasSheetResult(gasRes);
+
+      try {
+        await store.addAudit({
+          action: 'ACCOUNT_CREATE',
+          actor: claims.userId,
+          actorName: claims.name,
+          detail: { username: createdUser.username || username, areaCode: createdUser.areaCode || areaCode, sheet },
+        });
+      } catch (err) {
+        console.error('superadmin audit write failed:', err && err.message ? err.message : err);
+      }
+
+      return jsonRes(200, { ok: true, password, user: createdUser, sheet });
+    }
+
+    if (action === 'reset') {
+      const userId = body && typeof body.userId === 'string' ? body.userId.trim() : '';
+      const expectedVersion = body && typeof body.expectedVersion === 'string' ? body.expectedVersion.trim() : '';
+      if (!userId || !expectedVersion) {
+        return jsonRes(400, { ok: false, error: 'invalid_request' });
+      }
+      const password = generatePassword();
+      const sbRes = supabase
+        ? await supabase.call('superadmin.accounts.resetPassword', {
+            userId,
+            approvedVersion: expectedVersion,
+            expectedVersion,
+            password,
+            actor: sbActor,
+          })
+        : { ok: false, error: 'not_configured' };
+      if (!sbRes || !sbRes.ok) {
+        const err = sbRes && sbRes.error;
+        if (err === 'not_configured') return jsonRes(503, { ok: false, error: 'supabase_not_configured' });
+        if (err === 'CONFLICT') return jsonRes(409, { ok: false, error: 'CONFLICT' });
+        if (err === 'FORBIDDEN') return jsonRes(403, { ok: false, error: 'forbidden_target' });
+        if (err === 'NOT_FOUND') return jsonRes(404, { ok: false, error: 'NOT_FOUND' });
+        return jsonRes(502, { ok: false, error: 'outcome_unknown' });
+      }
+
+      const updatedUser = (sbRes.data && sbRes.data.user) || { userId };
+      const gasRes = gas && updatedUser.username
+        ? await gas.call('users.setPassword', { username: updatedUser.username, password }, { timeoutMs: gasTimeoutLeft(startedAt) })
+        : { ok: false, error: 'not_configured' };
+      const sheet = mapGasSheetResult(gasRes);
+
+      try {
+        await store.addAudit({
+          action: 'ACCOUNT_RESET',
+          actor: claims.userId,
+          actorName: claims.name,
+          detail: { username: updatedUser.username || userId, areaCode: updatedUser.areaCode || null, sheet },
+        });
+      } catch (err) {
+        console.error('superadmin audit write failed:', err && err.message ? err.message : err);
+      }
+
+      return jsonRes(200, { ok: true, password, user: updatedUser, sheet });
+    }
+
+    if (action === 'disable' || action === 'enable') {
+      const userId = body && typeof body.userId === 'string' ? body.userId.trim() : '';
+      const expectedVersion = body && typeof body.expectedVersion === 'string' ? body.expectedVersion.trim() : '';
+      if (!userId || !expectedVersion) {
+        return jsonRes(400, { ok: false, error: 'invalid_request' });
+      }
+      const statusVal = action === 'disable' ? 'DISABLED' : 'ACTIVE';
+      const sbRes = supabase
+        ? await supabase.call('superadmin.accounts.setStatus', {
+            userId,
+            expectedVersion,
+            status: statusVal,
+            actor: sbActor,
+          })
+        : { ok: false, error: 'not_configured' };
+      if (!sbRes || !sbRes.ok) {
+        const err = sbRes && sbRes.error;
+        if (err === 'not_configured') return jsonRes(503, { ok: false, error: 'supabase_not_configured' });
+        if (err === 'CONFLICT') return jsonRes(409, { ok: false, error: 'CONFLICT' });
+        if (err === 'FORBIDDEN') return jsonRes(403, { ok: false, error: 'forbidden_target' });
+        if (err === 'NOT_FOUND') return jsonRes(404, { ok: false, error: 'NOT_FOUND' });
+        if (err === 'ACCOUNT_AREA_REQUIRED' || err === 'VALIDATION_FAILED') return jsonRes(400, { ok: false, error: err });
+        return jsonRes(502, { ok: false, error: err || 'supabase_error' });
+      }
+
+      const updatedUser = (sbRes.data && sbRes.data.user) || { userId, status: statusVal };
+      const gasRes = gas && updatedUser.username
+        ? await gas.call('users.setActive', { username: updatedUser.username, active: action === 'enable' }, { timeoutMs: gasTimeoutLeft(startedAt) })
+        : { ok: false, error: 'not_configured' };
+      const sheet = mapGasSheetResult(gasRes);
+
+      try {
+        await store.addAudit({
+          action: action === 'disable' ? 'ACCOUNT_DISABLE' : 'ACCOUNT_ENABLE',
+          actor: claims.userId,
+          actorName: claims.name,
+          detail: { username: updatedUser.username || userId, areaCode: updatedUser.areaCode || null, sheet },
+        });
+      } catch (err) {
+        console.error('superadmin audit write failed:', err && err.message ? err.message : err);
+      }
+
+      return jsonRes(200, { ok: true, user: updatedUser, sheet });
+    }
+
+    return jsonRes(400, { ok: false, error: 'invalid_request' });
   };
 }

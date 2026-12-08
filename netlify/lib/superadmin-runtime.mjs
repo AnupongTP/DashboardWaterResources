@@ -1,6 +1,7 @@
 import { verifyIdTokenClaims } from './line-client.mjs';
 import { createGasClient } from './superadmin-gas.mjs';
 import { createSuperadminStore, defaultSuperadminStore } from './superadmin-store.mjs';
+import { createSupabaseAdminClient } from './superadmin-supabase.mjs';
 
 export function runtimeAdminDeps(env = process.env) {
   const enabled = env.SUPERADMIN_ENABLED === 'true';
@@ -20,6 +21,11 @@ export function runtimeAdminDeps(env = process.env) {
     gas: createGasClient({
       url: env.SUPERADMIN_GAS_URL || '',
       secret: env.SUPERADMIN_GAS_SECRET || '',
+      fetchImpl: fetch,
+    }),
+    supabase: createSupabaseAdminClient({
+      url: env.SUPERADMIN_SUPABASE_URL || '',
+      secret: env.SUPERADMIN_SUPABASE_SECRET || '',
       fetchImpl: fetch,
     }),
     lineToken,

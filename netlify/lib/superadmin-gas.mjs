@@ -28,14 +28,14 @@ export function createGasClient({ url = '', secret = '', fetchImpl = fetch, time
   const key = String(secret || '').trim();
 
   return {
-    async call(action, body = {}) {
+    async call(action, body = {}, { timeoutMs: callTimeoutMs } = {}) {
       if (!endpoint || !key) {
         return { ok: false, error: 'not_configured' };
       }
 
       const payload = signGasRequest(key, action, body);
       const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), timeoutMs);
+      const timer = setTimeout(() => ac.abort(), callTimeoutMs > 0 ? callTimeoutMs : timeoutMs);
 
       try {
         const res = await fetchImpl(endpoint, {

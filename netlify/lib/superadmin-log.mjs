@@ -19,6 +19,10 @@ export const ACTION_LABELS_TH = Object.freeze({
   ADMIN_REMOVE: 'ถอด SA',
   INVITE_CREATE: 'ออกรหัสเชิญ',
   INVITE_REVOKE: 'ยกเลิกรหัสเชิญ',
+  ACCOUNT_CREATE: 'สร้างบัญชี',
+  ACCOUNT_RESET: 'รีเซ็ตรหัส',
+  ACCOUNT_DISABLE: 'ปิดใช้งาน',
+  ACCOUNT_ENABLE: 'เปิดใช้งาน',
 });
 
 const LABEL_TO_CODE = Object.freeze(
@@ -238,6 +242,9 @@ export function normalizeAdminAudit(event = {}) {
     note = `เป้าหมาย: ${safeMaskedActor(detail.target)}`;
   } else if ((code === 'INVITE_CREATE' || code === 'INVITE_REVOKE') && detail.id) {
     note = `รหัสอ้างอิง #${detail.id}`;
+  } else if (code === 'ACCOUNT_CREATE' || code === 'ACCOUNT_RESET' || code === 'ACCOUNT_DISABLE' || code === 'ACCOUNT_ENABLE') {
+    if (detail.username) target = makeTarget('', detail.username, '');
+    note = [detail.areaCode ? `พื้นที่: ${detail.areaCode}` : '', detail.sheet ? `ชีต: ${detail.sheet}` : ''].filter(Boolean).join(' · ');
   }
 
   const ms = Date.parse(event.at || '');

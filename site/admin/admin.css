@@ -894,3 +894,87 @@ button, input { font-family: inherit; }
   gap: 8px;
   margin-top: 4px;
 }
+
+/* Accounts management (#accounts) */
+.sa-account-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+
+.sa-account-search {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.sa-account-filter {
+  flex: 0 1 170px;
+  min-width: 140px;
+}
+
+.sa-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.sa-account-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.sa-account-table th,
+.sa-account-table td {
+  text-align: left;
+  padding: 10px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.sa-account-table th {
+  font-family: 'Prompt', 'Sarabun', sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.sa-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sa-btn-sm {
+  min-height: 34px;
+  padding: 6px 11px;
+  font-size: 13px;
+}
+
+.sa-account-cards {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sa-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: #faf9ff;
+  min-width: 0;
+}
+
+@media (max-width: 767px) {
+  .sa-account-table {
+    display: none;
+  }
+
+  .sa-account-cards {
+    display: flex;
+  }
+}

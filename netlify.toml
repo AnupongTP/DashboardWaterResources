@@ -85,6 +85,48 @@
   force = true
 
 [[redirects]]
+  from = "/api/admin/me"
+  to = "/.netlify/functions/admin-me"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/claim"
+  to = "/.netlify/functions/admin-claim"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/status"
+  to = "/.netlify/functions/admin-status"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/admins"
+  to = "/.netlify/functions/admin-admins"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/invites"
+  to = "/.netlify/functions/admin-invites"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/log"
+  to = "/.netlify/functions/admin-log"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/admin/deletes"
+  to = "/.netlify/functions/admin-deletes"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/near-weather"
   to = "/.netlify/functions/near-weather"
   status = 200
@@ -133,3 +175,10 @@
   for = "/data/waterresources.initial.json"
   [headers.values]
     Cache-Control = "public, max-age=300"
+
+[[headers]]
+  for = "/admin/*"
+  [headers.values]
+    X-Robots-Tag = "noindex, nofollow"
+    Cache-Control = "no-store"
+    Content-Security-Policy = "frame-ancestors 'self'"

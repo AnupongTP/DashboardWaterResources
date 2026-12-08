@@ -1,5 +1,5 @@
 import { adminKey, isProtectedAdmin, maskUserId, publicId } from './superadmin-store.mjs';
-import { generateAccountPassword } from './superadmin-password.mjs';
+import { generateAccountPassword, validateCustomPassword } from './superadmin-password.mjs';
 import {
   PAGE_SIZE,
   filterRows,
@@ -475,6 +475,14 @@ function gasTimeoutLeft(startedAt, now = Date.now()) {
   return Math.max(1500, ACCOUNTS_BUDGET_MS - (now - startedAt));
 }
 
+function pickPassword(body, generatePassword) {
+  const raw = body && Object.prototype.hasOwnProperty.call(body, 'password') ? body.password : undefined;
+  if (raw === undefined || raw === null || raw === '') return { password: generatePassword(), custom: false };
+  const err = validateCustomPassword(raw);
+  if (err) return { error: err };
+  return { password: raw, custom: true };
+}
+
 export function createAdminAccountsHandler(deps) {
   return async function handleAdminAccounts(request) {
     const startedAt = Date.now();
@@ -508,13 +516,27 @@ export function createAdminAccountsHandler(deps) {
     if (action === 'create') {
       const username = body && typeof body.username === 'string' ? body.username.trim() : '';
       const displayName = body && typeof body.displayName === 'string' ? body.displayName.trim() : '';
-      const areaCode = body && typeof body.areaCode === 'string' ? body.areaCode.trim() : '';
-      if (!username || username.length > 64 || !displayName || displayName.length > 100 || !areaCode || areaCode.length > 32) {
+      if (body && body.role !== undefined && body.role !== null && typeof body.role !== 'string') {
         return jsonRes(400, { ok: false, error: 'invalid_request' });
       }
-      const password = generatePassword();
+      const rawRole = body && typeof body.role === 'string' ? body.role.trim().toUpperCase() : '';
+      const role = rawRole || 'TECHNICIAN';
+      if (role !== 'TECHNICIAN' && role !== 'ADMIN') {
+        return jsonRes(400, { ok: false, error: 'invalid_request' });
+      }
+      const isAdmin = role === 'ADMIN';
+      const areaCode = isAdmin ? '' : (body && typeof body.areaCode === 'string' ? body.areaCode.trim() : '');
+      if (!username || username.length > 64 || !displayName || displayName.length > 100 || (!isAdmin && (!areaCode || areaCode.length > 32))) {
+        return jsonRes(400, { ok: false, error: 'invalid_request' });
+      }
+      const picked = pickPassword(body, generatePassword);
+      if (picked.error) return jsonRes(400, { ok: false, error: picked.error });
+      const { password } = picked;
+      const sbPayload = isAdmin
+        ? { username, displayName, role: 'ADMIN', password, actor: sbActor }
+        : { username, displayName, role: 'TECHNICIAN', areaCode, password, actor: sbActor };
       const sbRes = supabase
-        ? await supabase.call('superadmin.accounts.create', { username, displayName, areaCode, password, actor: sbActor })
+        ? await supabase.call('superadmin.accounts.create', sbPayload)
         : { ok: false, error: 'not_configured' };
       if (!sbRes || !sbRes.ok) {
         const err = sbRes && sbRes.error;
@@ -525,15 +547,26 @@ export function createAdminAccountsHandler(deps) {
         return jsonRes(502, { ok: false, error: 'outcome_unknown' });
       }
 
-      const createdUser = (sbRes.data && sbRes.data.user) || { username, displayName, areaCode };
-      const gasRes = gas
-        ? await gas.call('users.create', {
+      const createdUser = (sbRes.data && sbRes.data.user) || { username, displayName, role, areaCode: isAdmin ? null : areaCode };
+      const resolvedAreaCode = isAdmin ? null : (createdUser.areaCode || areaCode);
+      const gasPayload = isAdmin
+        ? {
             username: createdUser.username || username,
             displayName: createdUser.displayName || displayName,
+            role: 'ADMIN',
             password,
-            areaCode: createdUser.areaCode || areaCode,
             createdBy: gasActorName,
-          }, { timeoutMs: gasTimeoutLeft(startedAt) })
+          }
+        : {
+            username: createdUser.username || username,
+            displayName: createdUser.displayName || displayName,
+            role: 'TECHNICIAN',
+            password,
+            areaCode: resolvedAreaCode,
+            createdBy: gasActorName,
+          };
+      const gasRes = gas
+        ? await gas.call('users.create', gasPayload, { timeoutMs: gasTimeoutLeft(startedAt) })
         : { ok: false, error: 'not_configured' };
       const sheet = mapGasSheetResult(gasRes);
 
@@ -542,7 +575,7 @@ export function createAdminAccountsHandler(deps) {
           action: 'ACCOUNT_CREATE',
           actor: claims.userId,
           actorName: claims.name,
-          detail: { username: createdUser.username || username, areaCode: createdUser.areaCode || areaCode, sheet },
+          detail: { username: createdUser.username || username, areaCode: resolvedAreaCode, sheet, customPassword: picked.custom },
         });
       } catch (err) {
         console.error('superadmin audit write failed:', err && err.message ? err.message : err);
@@ -557,7 +590,9 @@ export function createAdminAccountsHandler(deps) {
       if (!userId || !expectedVersion) {
         return jsonRes(400, { ok: false, error: 'invalid_request' });
       }
-      const password = generatePassword();
+      const picked = pickPassword(body, generatePassword);
+      if (picked.error) return jsonRes(400, { ok: false, error: picked.error });
+      const { password } = picked;
       const sbRes = supabase
         ? await supabase.call('superadmin.accounts.resetPassword', {
             userId,
@@ -587,7 +622,7 @@ export function createAdminAccountsHandler(deps) {
           action: 'ACCOUNT_RESET',
           actor: claims.userId,
           actorName: claims.name,
-          detail: { username: updatedUser.username || userId, areaCode: updatedUser.areaCode || null, sheet },
+          detail: { username: updatedUser.username || userId, areaCode: updatedUser.areaCode || null, sheet, customPassword: picked.custom },
         });
       } catch (err) {
         console.error('superadmin audit write failed:', err && err.message ? err.message : err);

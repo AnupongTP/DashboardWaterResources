@@ -433,7 +433,48 @@
     container.replaceChildren(card);
   }
 
-  function openConfirmModal({ title, message, confirmLabel = 'ยืนยัน', reasonPlaceholder, onConfirm }) {
+  // ตรวจรหัสที่ SA ตั้งเอง (กฎเดียวกับฝั่ง Netlify validateCustomPassword) — ว่าง = ให้ระบบสุ่ม
+  function customPasswordError(value) {
+    if (!value) return '';
+    if (value !== value.trim()) return 'รหัสต้องไม่มีช่องว่างหน้า-หลัง';
+    if (value.length < 6 || value.length > 128) return 'รหัสต้องยาว 6–128 ตัว';
+    if (/^[=+\-@]/.test(value)) return 'รหัสห้ามขึ้นต้นด้วย = + - @';
+    if (!/[A-Za-z\u0E00-\u0E7F]/.test(value) || !/[0-9]/.test(value)) return 'รหัสต้องมีทั้งตัวอักษรและตัวเลข';
+    return '';
+  }
+
+  const PASSWORD_ERROR_TH = {
+    password_spaces: 'รหัสต้องไม่มีช่องว่างหน้า-หลัง',
+    password_length: 'รหัสต้องยาว 6–128 ตัว',
+    password_formula: 'รหัสห้ามขึ้นต้นด้วย = + - @',
+    password_letter_digit: 'รหัสต้องมีทั้งตัวอักษรและตัวเลข',
+    password_invalid: 'รหัสไม่ถูกต้อง',
+  };
+
+  function buildPasswordField() {
+    const wrap = el('div', 'sa-filter-field');
+    wrap.setAttribute('data-sa-field', 'custom-password');
+    const lbl = el('label', 'sa-field-lbl', 'ตั้งรหัสเอง (เว้นว่าง = ให้ระบบสุ่ม)');
+    const row = el('div', 'sa-password-row');
+    const input = el('input', 'sa-text-input');
+    input.type = 'password';
+    input.name = 'customPassword';
+    input.autocomplete = 'new-password';
+    input.maxLength = 128;
+    input.placeholder = 'อย่างน้อย 6 ตัว มีทั้งตัวอักษรและตัวเลข';
+    input.setAttribute('aria-label', 'ตั้งรหัสเอง');
+    const toggle = el('button', 'sa-btn-ghost', '👁️');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-label', 'แสดงหรือซ่อนรหัส');
+    toggle.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+    });
+    row.append(input, toggle);
+    wrap.append(lbl, row);
+    return { wrap, input };
+  }
+
+  function openConfirmModal({ modalId, title, message, confirmLabel = 'ยืนยัน', reasonPlaceholder, passwordField = false, onConfirm }) {
     const prev = document.querySelector('.sa-modal-backdrop');
     if (prev) prev.remove();
 
@@ -441,6 +482,7 @@
     const dialog = el('div', 'sa-modal-card');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
+    if (modalId) dialog.setAttribute('data-sa-modal', modalId);
 
     const h2 = el('h2', 'sa-card-title', title);
     const body = el('p', 'sa-gate-desc', message);
@@ -453,6 +495,8 @@
       reasonInput.maxLength = 300;
       reasonInput.setAttribute('aria-label', title);
     }
+
+    const pw = passwordField ? buildPasswordField() : null;
 
     const errBox = el('div', 'sa-msg');
     errBox.setAttribute('role', 'status');
@@ -484,10 +528,17 @@
       errBox.textContent = '';
       try {
         const reasonVal = reasonInput ? reasonInput.value.trim() : '';
+        const pwVal = pw ? pw.input.value : '';
+        const pwErr = pw ? customPasswordError(pwVal) : '';
+        if (pwErr) {
+          errBox.textContent = pwErr;
+          return;
+        }
         await onConfirm({
           close,
           setError: (t) => { errBox.textContent = t; },
           reason: reasonVal,
+          password: pwVal,
         });
       } finally {
         if (backdrop.isConnected) {
@@ -500,6 +551,7 @@
     actions.append(cancelBtn, confirmBtn);
     dialog.append(h2, body);
     if (reasonInput) dialog.append(reasonInput);
+    if (pw) dialog.append(pw.wrap);
     dialog.append(errBox, actions);
     backdrop.append(dialog);
     document.body.append(backdrop);
@@ -1483,6 +1535,25 @@
       const h2 = el('h2', 'sa-card-title', '➕ สร้างบัญชีผู้ใช้ใหม่');
       const form = el('form', 'sa-gate-form');
 
+      const fRole = el('div', 'sa-filter-field');
+      const lRole = el('label', 'sa-field-lbl', 'บทบาท');
+      const roleGroup = el('div', 'sa-radio-group');
+      const mkRoleOpt = (val, labelText, checked) => {
+        const lbl = el('label', 'sa-radio-opt');
+        const radio = el('input', '');
+        radio.type = 'radio';
+        radio.name = 'role';
+        radio.value = val;
+        radio.checked = checked;
+        const txt = el('span', '', labelText);
+        lbl.append(radio, txt);
+        return { lbl, radio };
+      };
+      const optTech = mkRoleOpt('TECHNICIAN', 'เจ้าหน้าที่พื้นที่', true);
+      const optAdmin = mkRoleOpt('ADMIN', 'ผู้ดูแลทั้งจังหวัด (ADMIN)', false);
+      roleGroup.append(optTech.lbl, optAdmin.lbl);
+      fRole.append(lRole, roleGroup);
+
       const fUser = el('div', 'sa-filter-field');
       const lUser = el('label', 'sa-field-lbl', 'ชื่อผู้ใช้');
       const inUser = el('input', 'sa-text-input');
@@ -1517,6 +1588,8 @@
       });
       fArea.append(lArea, selArea);
 
+      const pwCreate = buildPasswordField();
+
       const errMsg = el('div', 'sa-msg');
       errMsg.setAttribute('role', 'status');
       errMsg.setAttribute('aria-live', 'polite');
@@ -1542,37 +1615,39 @@
       });
       document.addEventListener('keydown', onEsc);
 
-      form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const username = inUser.value.trim();
-        const displayName = inDisp.value.trim();
-        const areaCode = selArea.value.trim();
-        if (!username || !displayName || !areaCode) {
-          errMsg.textContent = 'กรุณากรอกข้อมูลให้ครบถ้วน';
-          return;
-        }
-        submitBtn.disabled = true;
-        cancelBtn.disabled = true;
+      const currentRole = () => (optAdmin.radio.checked ? 'ADMIN' : 'TECHNICIAN');
+      const syncRoleUi = () => {
+        const isAdmin = currentRole() === 'ADMIN';
+        fArea.hidden = isAdmin;
+        selArea.required = !isAdmin;
         errMsg.textContent = '';
+      };
+      optTech.radio.addEventListener('change', syncRoleUi);
+      optAdmin.radio.addEventListener('change', syncRoleUi);
+
+      async function submitCreate({ role, username, displayName, areaCode, customPw, onError, closeCurrent, onFinally }) {
+        const payload = { action: 'create', role, username, displayName };
+        if (role !== 'ADMIN') payload.areaCode = areaCode;
+        if (customPw) payload.password = customPw;
         try {
           const res = await apiJson('/api/admin/accounts', {
             method: 'POST',
             auth: true,
-            body: { action: 'create', username, displayName, areaCode },
+            body: payload,
           });
-          if (res.status === 401) { close(); handleUnauthorized(); return; }
-          if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { close(); boot(); return; }
+          if (res.status === 401) { closeCurrent(); handleUnauthorized(); return; }
+          if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { closeCurrent(); boot(); return; }
           if (!res.ok) {
             const err = res.body && res.body.error;
-            if (err === 'USERNAME_IN_USE') errMsg.textContent = 'ชื่อผู้ใช้นี้มีอยู่แล้ว';
-            else if (err === 'outcome_unknown' || (res.status >= 500 && res.status !== 503)) errMsg.textContent = 'ไม่แน่ใจว่าสร้างสำเร็จหรือไม่ — ปิดหน้าต่างนี้แล้วดูในรายการ ถ้ามีบัญชีนี้แล้วให้กด 🔑 รีเซ็ตรหัส เพื่อรับรหัส';
-            else if (res.status === 503) errMsg.textContent = 'ยังไม่ได้ตั้งค่าเชื่อมต่อ Supabase';
-            else errMsg.textContent = 'ไม่สามารถสร้างบัญชีได้ กรุณาลองใหม่';
-            submitBtn.disabled = false;
-            cancelBtn.disabled = false;
+            if (err === 'USERNAME_IN_USE') onError('ชื่อผู้ใช้นี้มีอยู่แล้ว');
+            else if (PASSWORD_ERROR_TH[err]) onError(PASSWORD_ERROR_TH[err]);
+            else if (err === 'outcome_unknown' || (res.status >= 500 && res.status !== 503)) onError('ไม่แน่ใจว่าสร้างสำเร็จหรือไม่ — ปิดหน้าต่างนี้แล้วดูในรายการ ถ้ามีบัญชีนี้แล้วให้กด 🔑 รีเซ็ตรหัส เพื่อรับรหัส');
+            else if (res.status === 503) onError('ยังไม่ได้ตั้งค่าเชื่อมต่อ Supabase');
+            else onError('ไม่สามารถสร้างบัญชีได้ กรุณาลองใหม่');
+            if (onFinally) onFinally();
             return;
           }
-          close();
+          closeCurrent();
           openPasswordModal({
             username: (res.body.user && res.body.user.username) || username,
             password: res.body.password,
@@ -1581,13 +1656,65 @@
           });
           loadAccounts(true);
         } catch (_) {
-          errMsg.textContent = 'เชื่อมต่อระบบไม่สำเร็จ กรุณาลองใหม่';
-          submitBtn.disabled = false;
-          cancelBtn.disabled = false;
+          onError('เชื่อมต่อระบบไม่สำเร็จ กรุณาลองใหม่');
+          if (onFinally) onFinally();
         }
+      }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const role = currentRole();
+        const username = inUser.value.trim();
+        const displayName = inDisp.value.trim();
+        const areaCode = role === 'ADMIN' ? '' : selArea.value.trim();
+        if (!username || !displayName || (role !== 'ADMIN' && !areaCode)) {
+          errMsg.textContent = 'กรุณากรอกข้อมูลให้ครบถ้วน';
+          return;
+        }
+        const customPw = pwCreate.input.value;
+        const pwErr = customPasswordError(customPw);
+        if (pwErr) {
+          errMsg.textContent = pwErr;
+          return;
+        }
+        if (role === 'ADMIN') {
+          close();
+          openConfirmModal({
+            modalId: 'confirm-admin-create',
+            title: 'ยืนยันสร้างบัญชี ADMIN',
+            message: 'บัญชีนี้จะเห็นและแก้ไขข้อมูลได้ทั้งจังหวัด ทั้ง DE และระบบประปา',
+            confirmLabel: 'สร้างบัญชี ADMIN',
+            onConfirm: ({ close: closeConfirm, setError }) => submitCreate({
+              role: 'ADMIN',
+              username,
+              displayName,
+              areaCode: '',
+              customPw,
+              onError: setError,
+              closeCurrent: closeConfirm,
+            }),
+          });
+          return;
+        }
+        submitBtn.disabled = true;
+        cancelBtn.disabled = true;
+        errMsg.textContent = '';
+        await submitCreate({
+          role: 'TECHNICIAN',
+          username,
+          displayName,
+          areaCode,
+          customPw,
+          onError: (t) => { errMsg.textContent = t; },
+          closeCurrent: close,
+          onFinally: () => {
+            submitBtn.disabled = false;
+            cancelBtn.disabled = false;
+          },
+        });
       });
 
-      form.append(fUser, fDisp, fArea, errMsg, actions);
+      form.append(fRole, fUser, fDisp, fArea, pwCreate.wrap, errMsg, actions);
       dialog.append(h2, form);
       backdrop.append(dialog);
       document.body.append(backdrop);
@@ -1617,15 +1744,20 @@
         title: 'ยืนยันการรีเซ็ตรหัสผ่าน',
         message: `รีเซ็ตรหัสของ ${acc.username}? รหัสเดิมจะใช้ไม่ได้ทันที`,
         confirmLabel: 'รีเซ็ตรหัส',
-        onConfirm: async ({ close, setError }) => {
+        passwordField: true,
+        onConfirm: async ({ close, setError, password }) => {
+          const body = { action: 'reset', userId: acc.userId, expectedVersion: acc.recordVersion };
+          if (password) body.password = password;
           const res = await apiJson('/api/admin/accounts', {
             method: 'POST',
             auth: true,
-            body: { action: 'reset', userId: acc.userId, expectedVersion: acc.recordVersion },
+            body,
           });
           if (res.status === 401) { close(); handleUnauthorized(); return; }
           if (res.status === 403 && res.body && res.body.error === 'not_superadmin') { close(); boot(); return; }
           if (!res.ok) {
+            const perr = res.body && res.body.error;
+            if (PASSWORD_ERROR_TH[perr]) { setError(PASSWORD_ERROR_TH[perr]); return; }
             if (handleAccountActionError(res)) { close(); return; }
             setError('ไม่สามารถรีเซ็ตรหัสได้ กรุณาลองใหม่');
             return;

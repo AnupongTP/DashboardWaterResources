@@ -21,3 +21,17 @@ export function generateAccountPassword(randomInt = crypto.randomInt) {
   }
   return chars.join('');
 }
+
+// Rules for a password the SA types in (spec: user asked 2026-12-08). Returns null when OK, else an error code.
+// - 6–128 chars (village password() rule, lowered from 8 by the user 2026-12-08), no leading/trailing spaces
+// - at least one letter AND one digit: an all-digit value is turned into a number by Google Sheets
+//   (leading zeros lost → the DE login compare would fail)
+// - must not start with = + - @ (Sheets would treat it as a formula)
+export function validateCustomPassword(value) {
+  if (typeof value !== 'string') return 'password_invalid';
+  if (value !== value.trim()) return 'password_spaces';
+  if (value.length < 6 || value.length > 128) return 'password_length';
+  if (/^[=+\-@]/.test(value)) return 'password_formula';
+  if (!/[A-Za-z\u0E00-\u0E7F]/.test(value) || !/[0-9]/.test(value)) return 'password_letter_digit';
+  return null;
+}

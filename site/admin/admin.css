@@ -978,3 +978,46 @@ button, input { font-family: inherit; }
     display: flex;
   }
 }
+
+/* Custom password field (create / reset) */
+.sa-password-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.sa-password-row .sa-text-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sa-password-row .sa-btn-ghost {
+  flex: 0 0 auto;
+}
+
+.sa-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sa-radio-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f8f7ff;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sa-radio-opt input[type="radio"] {
+  accent-color: var(--btn-start);
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}

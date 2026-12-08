@@ -10,7 +10,7 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
-  const SUMMARY_FORMULA_VERSION = '2026-12-07.r2';
+  const SUMMARY_FORMULA_VERSION = '2026-12-08.r3';
 
   const NETWORK_TAMBONS = Object.freeze([
     'ดอยลาน', 'แม่ไร่', 'ป่าตุ้ม', 'เวียง', 'งิม',
@@ -320,8 +320,8 @@
     const usableRate = statN ? (totalOk / statN * 100).toFixed(1) : '0';
     const damRate = statN ? (totalDam / statN * 100).toFixed(1) : '0';
 
-    const totalVol = survey.reduce((s, r) => s + effectiveVolume(r), 0);
-    const volCount = survey.filter((r) => effectiveVolume(r) > 0).length;
+    const totalVol = allExec.reduce((s, r) => s + effectiveVolume(r), 0);
+    const volCount = allExec.filter((r) => effectiveVolume(r) > 0).length;
     const avgVol = volCount ? Math.round(totalVol / volCount) : 0;
 
     const totalSubline = 'สำรวจ ' + fmtN(nSurvey) + ' · บาดาล ' + fmtN(nWells) + ' · ฝาย ' + fmtN(nDams) + ' · บ่อจิ๋ว ' + fmtN(nPonds);
@@ -430,7 +430,7 @@
       volumeByType: {
         labels: TYPES_O.slice(),
         values: TYPES_O.map((t) => Math.round(
-          survey.filter((r) => r.type === t).reduce((s, r) => s + effectiveVolume(r), 0)
+          allExec.filter((r) => r.type === t).reduce((s, r) => s + effectiveVolume(r), 0)
         ))
       }
     };
@@ -447,7 +447,7 @@
       const subAll = allExec.filter((r) => recTb(r) === tb);
       const subSurvey = survey.filter((r) => r.tambon === tb);
       const subStat = statData.filter((r) => recTb(r) === tb);
-      const vTotal = subSurvey.reduce((s, r) => s + effectiveVolume(r), 0);
+      const vTotal = subAll.reduce((s, r) => s + effectiveVolume(r), 0);
       const villages = new Set(subAll.map((r) => cleanText(r.village)).filter(Boolean)).size;
       const nStatSub = subStat.length;
       const usableCount = subStat.filter(isUsable).length;

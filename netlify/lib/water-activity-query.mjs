@@ -469,6 +469,106 @@ function sanitizeEventForResponse(ev, isPublicRead = true) {
   };
 }
 
+function parseEventViewParam(raw) {
+  const text = raw === null || raw === undefined ? '' : String(raw).trim();
+  if (!text || text === 'flat') return { ok: true, value: 'flat' };
+  if (text === 'grouped') return { ok: true, value: 'grouped' };
+  return { ok: false, value: null };
+}
+
+function buildVerifiedLifetimeIndex(allEvents) {
+  const byKey = new Map();
+  const byId = new Map();
+  const list = Array.isArray(allEvents) ? allEvents : [];
+  for (let i = 0; i < list.length; i += 1) {
+    const ev = list[i];
+    if (!ev || ev.kind !== 'create') continue;
+    const sourceId = ev.sourceId != null ? String(ev.sourceId).trim() : '';
+    const key = typeof ev.sourceInstanceKey === 'string' ? ev.sourceInstanceKey.trim() : '';
+    const createdMs = Date.parse(ev.occurredAt);
+    if (!sourceId || !key || !Number.isFinite(createdMs) || key !== `${sourceId}@${ev.occurredAt}`) continue;
+    if (byKey.has(key)) continue;
+    const lt = { key, sourceId, createdMs, deletedMs: null };
+    byKey.set(key, lt);
+    if (!byId.has(sourceId)) byId.set(sourceId, []);
+    byId.get(sourceId).push(lt);
+  }
+  for (let i = 0; i < list.length; i += 1) {
+    const ev = list[i];
+    if (!ev || ev.kind !== 'delete') continue;
+    const key = typeof ev.sourceInstanceKey === 'string' ? ev.sourceInstanceKey.trim() : '';
+    const deletedMs = Date.parse(ev.occurredAt);
+    if (!key || !Number.isFinite(deletedMs)) continue;
+    const lt = byKey.get(key);
+    if (!lt) continue;
+    if (lt.deletedMs === null || deletedMs > lt.deletedMs) {
+      lt.deletedMs = deletedMs;
+    }
+  }
+  return { byKey, byId };
+}
+
+function verifiedUpdateInstanceKey(ev, lifetimeIndex) {
+  if (!ev || ev.kind !== 'update' || !lifetimeIndex) return null;
+  if (typeof ev.sourceInstanceKey !== 'string') return null;
+  const key = ev.sourceInstanceKey.trim();
+  const sourceId = ev.sourceId != null ? String(ev.sourceId).trim() : '';
+  const occMs = Date.parse(ev.occurredAt);
+  if (!key || !sourceId || !Number.isFinite(occMs)) return null;
+  const lt = lifetimeIndex.byKey.get(key);
+  if (!lt || lt.sourceId !== sourceId) return null;
+  if (occMs < lt.createdMs) return null;
+  if (lt.deletedMs !== null && occMs > lt.deletedMs) return null;
+  const candidates = lifetimeIndex.byId.get(sourceId) || [];
+  let matchCount = 0;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const cand = candidates[i];
+    if (occMs >= cand.createdMs && (cand.deletedMs === null || occMs <= cand.deletedMs)) {
+      matchCount += 1;
+      if (matchCount > 1) return null;
+    }
+  }
+  return matchCount === 1 ? key : null;
+}
+
+function groupFilteredUpdateEvents(drillEvents, isPublicRead, lifetimeIndex) {
+  const sorted = drillEvents.slice().sort((a, b) => {
+    if (a.occurredAt !== b.occurredAt) return a.occurredAt > b.occurredAt ? -1 : 1;
+    return String(a.eventId || '').localeCompare(String(b.eventId || ''));
+  });
+  const updatesByKey = new Map();
+  for (let i = 0; i < sorted.length; i += 1) {
+    const ev = sorted[i];
+    const key = verifiedUpdateInstanceKey(ev, lifetimeIndex);
+    if (!key) continue;
+    if (!updatesByKey.has(key)) updatesByKey.set(key, []);
+    updatesByKey.get(key).push(ev);
+  }
+  const emittedKeys = new Set();
+  const rows = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    const ev = sorted[i];
+    const key = verifiedUpdateInstanceKey(ev, lifetimeIndex);
+    if (!key) {
+      rows.push(sanitizeEventForResponse(ev, isPublicRead));
+      continue;
+    }
+    if (emittedKeys.has(key)) continue;
+    emittedKeys.add(key);
+    const members = updatesByKey.get(key);
+    if (members.length === 1) {
+      rows.push(sanitizeEventForResponse(members[0], isPublicRead));
+      continue;
+    }
+    const sanitizedMembers = members.map((m) => sanitizeEventForResponse(m, isPublicRead));
+    rows.push({
+      ...sanitizedMembers[0],
+      updates: sanitizedMembers,
+    });
+  }
+  return rows;
+}
+
 function sanitizePendingForResponse(p, isPublicRead = true) {
   const rawRequestId = p.requestId || `${p.requestedAt || ''}:${p.sourceId || ''}`;
   const rawInstanceKey = p.sourceInstanceKey != null ? String(p.sourceInstanceKey).trim() : '';
@@ -592,6 +692,12 @@ export function createActivityHandler(deps = {}) {
     if (kindFilter && !VALID_KINDS.has(kindFilter)) {
       return jsonResponse(400, { error: 'invalid_kind' });
     }
+
+    const parsedEventView = parseEventViewParam(sp.get('eventView'));
+    if (!parsedEventView.ok) {
+      return jsonResponse(400, { error: 'invalid_event_view' });
+    }
+    const eventView = parsedEventView.value;
 
     const bucketFilter = sp.get('bucket') || '';
     const fieldFilter = sp.get('field') || '';
@@ -839,8 +945,31 @@ export function createActivityHandler(deps = {}) {
     });
 
     const isPublicRead = !authenticateStaff;
-    const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE).map((ev) => sanitizeEventForResponse(ev, isPublicRead));
-    const nextCursor = offset + pageItems.length < drillEvents.length ? String(offset + pageItems.length) : null;
+    let eventsPayload;
+    if (eventView === 'grouped') {
+      const lifetimeIndex = buildVerifiedLifetimeIndex(snapshot.events);
+      const groupedRows = groupFilteredUpdateEvents(drillEvents, isPublicRead, lifetimeIndex);
+      const pageItems = groupedRows.slice(offset, offset + PAGE_SIZE);
+      const nextCursor = offset + pageItems.length < groupedRows.length ? String(offset + pageItems.length) : null;
+      eventsPayload = {
+        total: groupedRows.length,
+        eventTotal: drillEvents.length,
+        pageSize: PAGE_SIZE,
+        cursor: String(offset),
+        nextCursor,
+        items: pageItems,
+      };
+    } else {
+      const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE).map((ev) => sanitizeEventForResponse(ev, isPublicRead));
+      const nextCursor = offset + pageItems.length < drillEvents.length ? String(offset + pageItems.length) : null;
+      eventsPayload = {
+        total: drillEvents.length,
+        pageSize: PAGE_SIZE,
+        cursor: String(offset),
+        nextCursor,
+        items: pageItems,
+      };
+    }
 
     return jsonResponse(200, {
       scope: {
@@ -857,13 +986,7 @@ export function createActivityHandler(deps = {}) {
       byArea,
       byType,
       byField,
-      events: {
-        total: drillEvents.length,
-        pageSize: PAGE_SIZE,
-        cursor: String(offset),
-        nextCursor,
-        items: pageItems,
-      },
+      events: eventsPayload,
       pending: {
         total: scopedPending.length,
         items: scopedPending.map((p) => sanitizePendingForResponse(p, isPublicRead)),

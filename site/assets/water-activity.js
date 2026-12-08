@@ -162,6 +162,7 @@
         period: state.period,
         anchor: state.anchor,
         cursor: state.cursor,
+        eventView: opts.eventView === 'flat' ? 'flat' : 'grouped',
       };
       if (state.district) p.district = state.district;
       if (state.authority) p.authority = state.authority;
@@ -355,6 +356,34 @@
       }).join('')}</div>`;
     }
 
+    function renderUpdateChangesList(ev) {
+      const hasVal = (v) => v !== null && v !== undefined && (typeof v !== 'string' || v.trim() !== '');
+      const fmtVal = (v) => (typeof v === 'string' ? v.trim() : String(v));
+      const rows = (ev.changes || []).map((c) => {
+        const fieldKey = String((c && c.field) || '').trim();
+        const label = (c && c.label) || FIELD_LABELS_TH[fieldKey] || fieldKey || 'ข้อมูล';
+        if (fieldKey.toLowerCase() === 'imglink' || label === 'ลิงก์ภาพถ่าย') {
+          return '<li>แก้ไขรูปภาพ</li>';
+        }
+        if (c && c.redacted) {
+          return `<li>แก้ไข${esc(label)}</li>`;
+        }
+        const hasOld = c && hasVal(c.oldValue);
+        const hasNew = c && hasVal(c.newValue);
+        if (hasOld && hasNew) {
+          return `<li><strong>${esc(label)}:</strong> ${esc(fmtVal(c.oldValue))} → ${esc(fmtVal(c.newValue))}</li>`;
+        }
+        if (hasOld) {
+          return `<li><strong>${esc(label)}:</strong> ค่าเดิม ${esc(fmtVal(c.oldValue))}</li>`;
+        }
+        if (hasNew) {
+          return `<li><strong>${esc(label)}:</strong> ค่าใหม่ ${esc(fmtVal(c.newValue))}</li>`;
+        }
+        return `<li>แก้ไข${esc(label)}</li>`;
+      }).join('');
+      return rows ? `<ul style="margin:0;padding-left:18px;">${rows}</ul>` : '<span>ไม่มีรายละเอียดช่องที่เปลี่ยน</span>';
+    }
+
     function renderEventDetails(ev) {
       if (ev.kind === 'delete') {
         const dr = ev.deleteReason || { kind: 'unspecified', label: 'ไม่ระบุเหตุผล' };
@@ -362,31 +391,14 @@
         return `<div class="wa-detail-box"><strong>${prefix}:</strong> ${esc(dr.label)}</div>`;
       }
       if (ev.kind === 'update') {
-        const hasVal = (v) => v !== null && v !== undefined && (typeof v !== 'string' || v.trim() !== '');
-        const fmtVal = (v) => (typeof v === 'string' ? v.trim() : String(v));
-        const rows = (ev.changes || []).map((c) => {
-          const fieldKey = String((c && c.field) || '').trim();
-          const label = (c && c.label) || FIELD_LABELS_TH[fieldKey] || fieldKey || 'ข้อมูล';
-          if (fieldKey.toLowerCase() === 'imglink' || label === 'ลิงก์ภาพถ่าย') {
-            return '<li>แก้ไขรูปภาพ</li>';
-          }
-          if (c && c.redacted) {
-            return `<li>แก้ไข${esc(label)}</li>`;
-          }
-          const hasOld = c && hasVal(c.oldValue);
-          const hasNew = c && hasVal(c.newValue);
-          if (hasOld && hasNew) {
-            return `<li><strong>${esc(label)}:</strong> ${esc(fmtVal(c.oldValue))} → ${esc(fmtVal(c.newValue))}</li>`;
-          }
-          if (hasOld) {
-            return `<li><strong>${esc(label)}:</strong> ค่าเดิม ${esc(fmtVal(c.oldValue))}</li>`;
-          }
-          if (hasNew) {
-            return `<li><strong>${esc(label)}:</strong> ค่าใหม่ ${esc(fmtVal(c.newValue))}</li>`;
-          }
-          return `<li>แก้ไข${esc(label)}</li>`;
-        }).join('');
-        return `<div class="wa-detail-box">${rows ? `<ul style="margin:0;padding-left:18px;">${rows}</ul>` : 'ไม่มีรายละเอียดช่องที่เปลี่ยน'}</div>`;
+        if (Array.isArray(ev.updates) && ev.updates.length > 1) {
+          const itemsHtml = ev.updates.map((u, idx) => `<li class="wa-grouped-item">
+            <div class="wa-grouped-time">${esc(formatBkkDateTime(u.occurredAt))} <span class="wa-grouped-seq">(#${idx + 1})</span></div>
+            ${renderUpdateChangesList(u)}
+          </li>`).join('');
+          return `<div class="wa-detail-box wa-detail-grouped"><div class="wa-grouped-head">รวม ${fmtN(ev.updates.length)} รายการแก้ไข (ล่าสุดก่อน)</div><ol class="wa-grouped-updates">${itemsHtml}</ol></div>`;
+        }
+        return `<div class="wa-detail-box">${renderUpdateChangesList(ev)}</div>`;
       }
       return `<div class="wa-detail-box">บันทึกแหล่งน้ำใหม่เข้าระบบสำรวจ${ev.sourceInstanceKey ? '' : ' (รหัสอ้างอิงไม่ครบ)'}</div>`;
     }
@@ -489,6 +501,15 @@
 
       const eventsInfo = (d && d.events) || { total: 0, pageSize: 20, cursor: '0', nextCursor: null, items: [] };
       const curOffset = Number(eventsInfo.cursor || 0);
+      const hasCollapsedGroups = !sm && eventsInfo.eventTotal != null && Number(eventsInfo.eventTotal) !== Number(eventsInfo.total);
+      const eventsHeadingSuffix = sm
+        ? 'ยอดสรุป'
+        : (hasCollapsedGroups
+          ? `${fmtN(eventsInfo.total)} แถว จาก ${fmtN(eventsInfo.eventTotal)} รายการ`
+          : `${fmtN(eventsInfo.total)} รายการ`);
+      const eventsPagerText = hasCollapsedGroups
+        ? `แสดงแถวที่ ${eventsInfo.items.length ? `${fmtN(curOffset + 1)}–${fmtN(curOffset + eventsInfo.items.length)}` : '0'} จาก ${fmtN(eventsInfo.total)} แถว (${fmtN(eventsInfo.eventTotal)} รายการ)`
+        : `แสดง ${eventsInfo.items.length ? `${fmtN(curOffset + 1)}–${fmtN(curOffset + eventsInfo.items.length)}` : '0'} จาก ${fmtN(eventsInfo.total)}`;
       const pendingInfo = (d && d.pending) || { total: 0, items: [] };
 
       const bucketButtons = !sm && d && Array.isArray(d.trend)
@@ -505,6 +526,10 @@
               <thead><tr><th>เวลา</th><th>กิจกรรม</th><th>แหล่งน้ำ</th><th>พื้นที่</th><th>ประเภท</th><th>รายละเอียด</th></tr></thead>
               <tbody>${eventsInfo.items.map((ev) => {
                 const isOpen = state.expandedIds.has(ev.eventId);
+                const isGroupedUpdate = ev.kind === 'update' && Array.isArray(ev.updates) && ev.updates.length > 1;
+                const expandLabel = isGroupedUpdate
+                  ? (isOpen ? `ซ่อนรายละเอียด (${fmtN(ev.updates.length)} รายการ)` : `ดูรายละเอียด (${fmtN(ev.updates.length)} รายการ)`)
+                  : (isOpen ? 'ซ่อนรายละเอียด' : 'ดูรายละเอียด');
                 const titleText = [ev.sourceId ? '#' + ev.sourceId : '', ev.name || 'ไม่ระบุชื่อ'].filter(Boolean).join(' ');
                 const badgeCls = ev.kind === 'create' ? 'wa-badge-create' : ev.kind === 'update' ? 'wa-badge-update' : 'wa-badge-delete';
                 return `<tr>
@@ -514,7 +539,7 @@
                   <td data-lbl="พื้นที่">${esc(formatAreaShort(ev.area))}</td>
                   <td data-lbl="ประเภท">${esc(ev.waterType || 'ไม่ระบุ')}</td>
                   <td data-lbl="รายละเอียด">
-                    <button type="button" class="wa-detail-btn" data-wa-expand="${esc(ev.eventId)}" aria-expanded="${isOpen ? 'true' : 'false'}">${isOpen ? 'ซ่อนรายละเอียด' : 'ดูรายละเอียด'}</button>
+                    <button type="button" class="wa-detail-btn" data-wa-expand="${esc(ev.eventId)}" aria-expanded="${isOpen ? 'true' : 'false'}">${esc(expandLabel)}</button>
                     ${isOpen ? renderEventDetails(ev) : ''}
                   </td>
                 </tr>`;
@@ -653,11 +678,11 @@
 
         <section class="wa-card" aria-label="รายการความเคลื่อนไหวล่าสุด">
           <div class="wa-chart-head">
-            <h3>รายละเอียดความเคลื่อนไหว (${sm ? 'ยอดสรุป' : `${fmtN(eventsInfo.total)} รายการ`})</h3>
+            <h3>รายละเอียดความเคลื่อนไหว (${esc(eventsHeadingSuffix)})</h3>
           </div>
           ${eventRowsHtml}
           ${!sm ? `<div class="wa-pager">
-            <span>แสดง ${eventsInfo.items.length ? `${fmtN(curOffset + 1)}–${fmtN(curOffset + eventsInfo.items.length)}` : '0'} จาก ${fmtN(eventsInfo.total)}</span>
+            <span>${esc(eventsPagerText)}</span>
             <div class="wa-nav-arrows">
               <button type="button" class="wa-btn-secondary" data-wa-page="prev"${curOffset <= 0 ? ' disabled' : ''}>◀ ก่อนหน้า</button>
               <button type="button" class="wa-btn-secondary" data-wa-page="next"${eventsInfo.nextCursor == null ? ' disabled' : ''}>ถัดไป ▶</button>
@@ -684,23 +709,27 @@
         state.period = target.getAttribute('data-wa-period');
         state.bucket = '';
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-shift')) {
         const dir = Number(target.getAttribute('data-wa-shift')) || 0;
         state.anchor = shiftAnchor(state.anchor, state.period, dir);
         state.bucket = '';
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-kind')) {
         const k = target.getAttribute('data-wa-kind');
         state.kind = state.kind === k ? '' : k;
         if (state.kind !== 'update') state.field = '';
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-bucket')) {
         const b = target.getAttribute('data-wa-bucket');
         state.bucket = state.bucket === b ? '' : b;
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-bd')) {
         state.breakdownMode = target.getAttribute('data-wa-bd');
@@ -725,6 +754,7 @@
           state.moo = '';
         }
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-field')) {
         const f = target.getAttribute('data-wa-field');
@@ -735,6 +765,7 @@
           state.kind = 'update';
         }
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-clear')) {
         const clr = target.getAttribute('data-wa-clear');
@@ -745,21 +776,34 @@
           if (clr === 'tambon') state.moo = '';
         }
         state.cursor = '0';
+        state.expandedIds.clear();
         fetchAndRender();
       } else if (target.hasAttribute('data-wa-expand')) {
         const id = target.getAttribute('data-wa-expand');
+        const wasFocused = wrap.ownerDocument && wrap.ownerDocument.activeElement === target;
         if (state.expandedIds.has(id)) state.expandedIds.delete(id);
         else state.expandedIds.add(id);
         render();
+        if (wasFocused) {
+          const btns = wrap.querySelectorAll('[data-wa-expand]');
+          for (let i = 0; i < btns.length; i += 1) {
+            if (btns[i].getAttribute('data-wa-expand') === id && typeof btns[i].focus === 'function') {
+              btns[i].focus();
+              break;
+            }
+          }
+        }
       } else if (target.hasAttribute('data-wa-page')) {
         const dir = target.getAttribute('data-wa-page');
         const pageSize = (state.data && state.data.events && state.data.events.pageSize) || 20;
         const cur = Number(state.cursor || 0);
         if (dir === 'next' && state.data && state.data.events && state.data.events.nextCursor != null) {
           state.cursor = String(state.data.events.nextCursor);
+          state.expandedIds.clear();
           fetchAndRender();
         } else if (dir === 'prev' && cur > 0) {
           state.cursor = String(Math.max(0, cur - pageSize));
+          state.expandedIds.clear();
           fetchAndRender();
         }
       }
@@ -775,6 +819,7 @@
       else if (sel.id === 'waWaterType') state.waterType = sel.value;
       else return;
       state.cursor = '0';
+      state.expandedIds.clear();
       fetchAndRender();
     }
 

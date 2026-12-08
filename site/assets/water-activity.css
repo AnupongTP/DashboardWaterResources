@@ -775,6 +775,41 @@
   color: var(--wa-ink);
 }
 
+.wa-root .wa-grouped-head {
+  font-weight: 700;
+  color: var(--wa-brand-mid);
+  margin-bottom: 6px;
+}
+
+.wa-root .wa-grouped-updates {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wa-root .wa-grouped-item {
+  border-top: 1px dashed #d6cdff;
+  padding-top: 6px;
+}
+
+.wa-root .wa-grouped-item:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.wa-root .wa-grouped-time {
+  font-weight: 700;
+  color: var(--wa-ink);
+  margin-bottom: 2px;
+}
+
+.wa-root .wa-grouped-seq {
+  color: var(--wa-muted);
+  font-weight: 600;
+}
+
 .wa-root .wa-detail-btn {
   border: 1px solid var(--wa-border);
   background: #fff;

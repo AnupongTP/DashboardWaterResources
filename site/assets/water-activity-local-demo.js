@@ -237,6 +237,21 @@
         deleteReason: null,
       },
       {
+        eventId: 'demo-update-1001-b',
+        kind: 'update',
+        occurredAt: recentAt(20),
+        sourceId: '1001',
+        sourceInstanceKey: '1001@' + recentAt(90),
+        name: 'ฝายจำลองแม่กาเหนือ',
+        area: { tambon: 'แม่กา', moo: 1, localAuthority: 'ทต.แม่กา' },
+        waterType: 'ฝาย',
+        changes: [
+          { field: 'problem', label: 'สภาพปัญหา', oldValue: 'ตื้นเขิน', newValue: 'ปกติ', redacted: false },
+        ],
+        countable: true,
+        deleteReason: null,
+      },
+      {
         eventId: 'demo-delete-1002',
         kind: 'delete',
         occurredAt: curAt(0.45),
@@ -546,6 +561,10 @@
     const kindFilter = ['create', 'update', 'delete'].includes(params.kind) ? params.kind : '';
     const bucketFilter = params.bucket || '';
     const fieldFilter = params.field || '';
+    const eventView = String(params.eventView || '').trim() || 'flat';
+    if (eventView !== 'flat' && eventView !== 'grouped') {
+      return { error: true, status: 400, code: 'invalid_event_view', message: 'รูปแบบการแสดงรายการไม่ถูกต้อง' };
+    }
     const offset = /^\d+$/.test(String(params.cursor || '0')) ? Number(params.cursor || 0) : 0;
 
     const snapshot = buildDemoDataset(nowDate);
@@ -657,8 +676,75 @@
       if (fieldFilter && !(ev.changes || []).some((c) => c.field === fieldFilter)) return false;
       return true;
     });
-    const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE);
-    const nextCursor = offset + pageItems.length < drillEvents.length ? String(offset + pageItems.length) : null;
+    let eventsObj;
+    if (eventView === 'grouped') {
+      const ltByKey = new Map();
+      const ltById = new Map();
+      snapshot.events.forEach((ev) => {
+        if (!ev || ev.kind !== 'create') return;
+        const sid = ev.sourceId != null ? String(ev.sourceId).trim() : '';
+        const key = typeof ev.sourceInstanceKey === 'string' ? ev.sourceInstanceKey.trim() : '';
+        const cMs = Date.parse(ev.occurredAt);
+        if (!sid || !key || !Number.isFinite(cMs) || key !== `${sid}@${ev.occurredAt}` || ltByKey.has(key)) return;
+        const lt = { key, sourceId: sid, createdMs: cMs, deletedMs: null };
+        ltByKey.set(key, lt);
+        if (!ltById.has(sid)) ltById.set(sid, []);
+        ltById.get(sid).push(lt);
+      });
+      snapshot.events.forEach((ev) => {
+        if (!ev || ev.kind !== 'delete') return;
+        const key = typeof ev.sourceInstanceKey === 'string' ? ev.sourceInstanceKey.trim() : '';
+        const dMs = Date.parse(ev.occurredAt);
+        const lt = key && Number.isFinite(dMs) ? ltByKey.get(key) : null;
+        if (lt && (lt.deletedMs === null || dMs > lt.deletedMs)) lt.deletedMs = dMs;
+      });
+      const verifiedKey = (ev) => {
+        if (!ev || ev.kind !== 'update' || typeof ev.sourceInstanceKey !== 'string') return null;
+        const key = ev.sourceInstanceKey.trim();
+        const sid = ev.sourceId != null ? String(ev.sourceId).trim() : '';
+        const occMs = Date.parse(ev.occurredAt);
+        if (!key || !sid || !Number.isFinite(occMs)) return null;
+        const lt = ltByKey.get(key);
+        if (!lt || lt.sourceId !== sid || occMs < lt.createdMs || (lt.deletedMs !== null && occMs > lt.deletedMs)) return null;
+        const list = ltById.get(sid) || [];
+        let matches = 0;
+        for (let i = 0; i < list.length; i += 1) {
+          if (occMs >= list[i].createdMs && (list[i].deletedMs === null || occMs <= list[i].deletedMs)) {
+            matches += 1;
+            if (matches > 1) return null;
+          }
+        }
+        return matches === 1 ? key : null;
+      };
+      const sorted = drillEvents.slice().sort((a, b) => (a.occurredAt !== b.occurredAt ? (a.occurredAt > b.occurredAt ? -1 : 1) : String(a.eventId || '').localeCompare(String(b.eventId || ''))));
+      const updatesByKey = new Map();
+      sorted.forEach((ev) => {
+        const key = verifiedKey(ev);
+        if (!key) return;
+        if (!updatesByKey.has(key)) updatesByKey.set(key, []);
+        updatesByKey.get(key).push(ev);
+      });
+      const emitted = new Set();
+      const groupedRows = [];
+      sorted.forEach((ev) => {
+        const key = verifiedKey(ev);
+        if (!key) {
+          groupedRows.push(ev);
+          return;
+        }
+        if (emitted.has(key)) return;
+        emitted.add(key);
+        const members = updatesByKey.get(key);
+        groupedRows.push(members.length > 1 ? { ...members[0], updates: members.slice() } : members[0]);
+      });
+      const pageItems = groupedRows.slice(offset, offset + PAGE_SIZE);
+      const nextCursor = offset + pageItems.length < groupedRows.length ? String(offset + pageItems.length) : null;
+      eventsObj = { total: groupedRows.length, eventTotal: drillEvents.length, pageSize: PAGE_SIZE, cursor: String(offset), nextCursor, items: pageItems };
+    } else {
+      const pageItems = drillEvents.slice(offset, offset + PAGE_SIZE);
+      const nextCursor = offset + pageItems.length < drillEvents.length ? String(offset + pageItems.length) : null;
+      eventsObj = { total: drillEvents.length, pageSize: PAGE_SIZE, cursor: String(offset), nextCursor, items: pageItems };
+    }
 
     return {
       scope: { type: routeScope.type, slug: routeScope.slug, name: routeScope.name },
@@ -676,7 +762,7 @@
       byArea: Array.from(areaMap.values()).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'th')),
       byType: Array.from(typeMap.values()).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'th')),
       byField: Array.from(fieldMap.values()).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'th')),
-      events: { total: drillEvents.length, pageSize: PAGE_SIZE, cursor: String(offset), nextCursor, items: pageItems },
+      events: eventsObj,
       pending: { total: scopedPending.length, items: scopedPending },
       filters: {
         districts: Array.from(distOpts).sort((a, b) => a.localeCompare(b, 'th')),
@@ -1117,6 +1203,7 @@
     if (params.kind) sp.set('kind', params.kind);
     if (params.bucket) sp.set('bucket', params.bucket);
     if (params.field) sp.set('field', params.field);
+    if (params.eventView) sp.set('eventView', params.eventView);
 
     let res;
     try {
@@ -1263,6 +1350,7 @@
     if (params.kind) sp.set('kind', params.kind);
     if (params.bucket) sp.set('bucket', params.bucket);
     if (params.field) sp.set('field', params.field);
+    if (params.eventView) sp.set('eventView', params.eventView);
 
     let res;
     try {

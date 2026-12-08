@@ -24,11 +24,10 @@
   ];
 
   const SYSTEM_LINKS = [
-    { key: 'engineering', icon: '🛠️', title: 'หลังบ้านแหล่งน้ำ', desc: 'ระบบจัดการข้อมูลแหล่งน้ำ (DashboardEngineering)' },
+    { key: 'engineering', icon: '🛠️', title: 'ระบบจัดการแหล่งน้ำ', desc: 'ระบบจัดการข้อมูลแหล่งน้ำ (DashboardEngineering)' },
     { key: 'village', icon: '💧', title: 'ประปาหมู่บ้าน', desc: 'แดชบอร์ดระบบประปาหมู่บ้าน' },
     { key: 'technician', icon: '🔧', title: 'ช่างประปา', desc: 'ระบบจัดการช่างประปาหมู่บ้าน' },
     { key: 'report', icon: '📄', title: 'รายงาน PDF', desc: 'สร้างและดาวน์โหลดรายงานสรุป PDF' },
-    { key: 'form', icon: '📝', title: 'ฟอร์มกว๊านกักเก็บ', desc: 'แบบสำรวจข้อมูลแหล่งน้ำ' },
   ];
 
   const RELOGIN_KEY = 'saRelogin';

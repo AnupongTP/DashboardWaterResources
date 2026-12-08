@@ -1,0 +1,225 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import {
+  datasetVersion,
+  getDatasetMetadata,
+  getDatasetWithMetadata,
+  jsonResponse
+} from './water-store.mjs';
+import {
+  agencyPointsVersion,
+  getAgencyPointsMetadata,
+  getAgencyPointsWithMetadata
+} from './agency-store.mjs';
+
+const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const BKK_OFFSET_MS = 7 * 3600 * 1000;
+
+const READ_CORS_HEADERS = Object.freeze({
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Accept, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag, X-Water-Report-Version',
+  'Access-Control-Max-Age': '86400'
+});
+
+function withCors(headers = {}) {
+  return { ...READ_CORS_HEADERS, ...headers };
+}
+
+function stripQuotes(val) {
+  return String(val || '').replace(/^"|"$/g, '').trim();
+}
+
+function loadDefaultModules() {
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    console,
+    Set, Map, Array, Object, String, Number, Boolean, Math
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  for (const relPath of [
+    'site/assets/area-responsibility.js',
+    'site/assets/authority-routes.js',
+    'site/assets/district-routes.js',
+    'site/assets/agency-points.js',
+    'site/assets/water-report-summary.js'
+  ]) {
+    const code = fs.readFileSync(path.join(ROOT_DIR, relPath), 'utf8');
+    vm.runInContext(code, sandbox, { filename: relPath });
+  }
+  return {
+    area: sandbox.AreaResponsibility,
+    authorityRoutes: sandbox.AuthorityRoutes,
+    districtRoutes: sandbox.DistrictRoutes,
+    agencyPoints: sandbox.AgencyPoints,
+    summary: sandbox.WaterReportSummary
+  };
+}
+
+let cachedDefaultModules = null;
+function getDefaultModules() {
+  if (!cachedDefaultModules) cachedDefaultModules = loadDefaultModules();
+  return cachedDefaultModules;
+}
+
+let cachedDefaultBoundaries = null;
+function loadDefaultBoundaries() {
+  if (cachedDefaultBoundaries) return cachedDefaultBoundaries;
+  const fullPath = path.join(ROOT_DIR, 'site/data/groundwater/boundaries.geojson');
+  const parsed = JSON.parse(fs.readFileSync(fullPath, 'utf8'));
+  cachedDefaultBoundaries = parsed;
+  return parsed;
+}
+
+function formatBangkokTimestamp(isoValues) {
+  const msList = (Array.isArray(isoValues) ? isoValues : [])
+    .map((v) => (v ? Date.parse(String(v)) : NaN))
+    .filter((ms) => Number.isFinite(ms));
+  if (!msList.length) return { updatedAt: null, dataAsOf: '-' };
+  const latestMs = Math.max(...msList);
+  const d = new Date(latestMs + BKK_OFFSET_MS);
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const dataAsOf = `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} เวลา ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())} น.`;
+  return {
+    updatedAt: new Date(latestMs).toISOString(),
+    dataAsOf
+  };
+}
+
+export function createWaterReportHandler(deps = {}) {
+  return async (request) => {
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: withCors() });
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method Not Allowed', {
+        status: 405,
+        headers: withCors({ Allow: 'GET, HEAD, OPTIONS' })
+      });
+    }
+
+    const modules = deps.modules || getDefaultModules();
+    const summaryMod = modules.summary;
+    const agencyMod = modules.agencyPoints;
+    const areaMod = modules.area;
+
+    const url = new URL(request.url, 'https://example.net');
+    const typeParam = url.searchParams.get('type');
+    const slugParam = url.searchParams.get('slug');
+    const canonical = summaryMod.resolveCanonicalScope(typeParam, slugParam, modules);
+    if (!canonical) {
+      return jsonResponse(
+        { success: false, error: 'invalid_scope' },
+        400,
+        withCors({ 'Cache-Control': 'no-store' })
+      );
+    }
+
+    try {
+      const getSurveyMeta = deps.getDatasetMetadata || getDatasetMetadata;
+      const getSurveyEntry = deps.getDatasetWithMetadata || getDatasetWithMetadata;
+      const getAgencyMeta = deps.getAgencyPointsMetadata || getAgencyPointsMetadata;
+      const getAgencyEntry = deps.getAgencyPointsWithMetadata || getAgencyPointsWithMetadata;
+      const getBoundaries = deps.getBoundariesGeoJson || loadDefaultBoundaries;
+
+      const [surveyMeta, surveyEntry, agencyMeta, agencyEntry, boundaries] = await Promise.all([
+        getSurveyMeta(),
+        getSurveyEntry(),
+        getAgencyMeta(),
+        getAgencyEntry(),
+        Promise.resolve().then(() => getBoundaries())
+      ]);
+
+      const surveyVer = datasetVersion(surveyMeta);
+      const agencyVer = agencyPointsVersion(agencyMeta);
+      const surveyData = surveyEntry && Array.isArray(surveyEntry.data) ? surveyEntry.data : null;
+      const agencyPayload = agencyEntry && agencyEntry.data ? agencyEntry.data : null;
+      const agencyRecords = agencyPayload ? agencyMod.fromApiPayload(agencyPayload) : [];
+      const hasBoundaries = Boolean(boundaries && Array.isArray(boundaries.features) && boundaries.features.length > 0);
+
+      if (!surveyMeta || !surveyVer || !surveyData || !agencyMeta || !agencyVer || !agencyPayload || !agencyRecords.length || !hasBoundaries) {
+        return jsonResponse(
+          { success: false, error: 'incomplete_sources' },
+          503,
+          withCors({ 'Cache-Control': 'no-store' })
+        );
+      }
+
+      const versionInput = [
+        surveyVer,
+        agencyVer,
+        areaMod.RULESET_VERSION || '',
+        summaryMod.SUMMARY_FORMULA_VERSION || '',
+        `${canonical.type}:${canonical.slug}`
+      ].join('|');
+      const version = 'sha256-' + crypto.createHash('sha256').update(versionInput).digest('hex');
+
+      const commonHeaders = withCors({
+        ETag: version,
+        'Cache-Control': 'private, no-cache, must-revalidate',
+        'X-Water-Report-Version': version
+      });
+
+      const ifNoneMatch = stripQuotes(request.headers.get('if-none-match'));
+      if (ifNoneMatch && ifNoneMatch === version) {
+        return new Response(null, { status: 304, headers: commonHeaders });
+      }
+
+      if (request.method === 'HEAD') {
+        return new Response(null, { status: 200, headers: commonHeaders });
+      }
+
+      agencyMod.assignByLocation(agencyRecords, boundaries);
+      const provGeo = typeof agencyMod.provinceGeography === 'function'
+        ? agencyMod.provinceGeography(boundaries)
+        : { tambons: [] };
+
+      const prepared = summaryMod.prepareAreaData(surveyData, agencyRecords, canonical, {
+        ...modules,
+        provGeoTambons: provGeo.tambons || []
+      });
+      const summary = summaryMod.summarizeWaterArea(prepared.survey, prepared.agency, {
+        tambonLabels: prepared.tambonLabels,
+        masterTambonSet: prepared.masterTambonSet
+      });
+
+      const { updatedAt, dataAsOf } = formatBangkokTimestamp([
+        surveyMeta && surveyMeta.metadata && surveyMeta.metadata.updatedAt,
+        surveyMeta && surveyMeta.metadata && surveyMeta.metadata.sourceUpdatedAt,
+        agencyMeta && agencyMeta.metadata && agencyMeta.metadata.updatedAt,
+        agencyPayload && agencyPayload.generated
+      ]);
+
+      return jsonResponse({
+        success: true,
+        scope: {
+          type: canonical.type,
+          slug: canonical.slug,
+          name: canonical.name
+        },
+        version,
+        formulaVersion: summary.formulaVersion,
+        updatedAt,
+        dataAsOf,
+        kpis: summary.kpis,
+        charts: summary.charts,
+        verification: summary.verification,
+        tambonDetails: summary.tambonDetails
+      }, 200, commonHeaders);
+    } catch (error) {
+      console.error('water-report-summary GET failed', error && error.message ? error.message : error);
+      return jsonResponse(
+        { success: false, error: 'incomplete_sources' },
+        503,
+        withCors({ 'Cache-Control': 'no-store' })
+      );
+    }
+  };
+}

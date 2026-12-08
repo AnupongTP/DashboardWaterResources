@@ -8,6 +8,16 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
 
+[functions."water-report-summary"]
+  included_files = [
+    "site/assets/area-responsibility.js",
+    "site/assets/authority-routes.js",
+    "site/assets/district-routes.js",
+    "site/assets/agency-points.js",
+    "site/assets/water-report-summary.js",
+    "site/data/groundwater/boundaries.geojson"
+  ]
+
 [[redirects]]
   from = "/api/waterresources/version"
   to = "/.netlify/functions/waterresources-version"
@@ -83,6 +93,12 @@
 [[redirects]]
   from = "/api/waterresources"
   to = "/.netlify/functions/waterresources"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/water-report-summary"
+  to = "/.netlify/functions/water-report-summary"
   status = 200
   force = true
 

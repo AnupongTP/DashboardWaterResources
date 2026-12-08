@@ -77,6 +77,50 @@ export function buildAdminMessage() {
 export const CHOOSE_GENERAL = 'action=choose-general';
 export const CHOOSE_GENERAL_FAIL_TEXT = 'ตั้งค่าไม่สำเร็จ กรุณากด "ผู้ใช้ทั่วไป" อีกครั้ง';
 
+export const REPORT_ACTION = 'action=report';
+export const REPORT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzYUmqGc2JfHD4n8f6Y8hf-h5RoXVI9Y1IZkUCJrk7NaJ1DrqGRV5q9Pe_BJz0JRgk8wQ/exec';
+
+export function buildReportMessage(record, { reportBaseUrl, storageError } = {}) {
+  if (storageError) {
+    return {
+      type: 'text',
+      text: 'ระบบตรวจสอบข้อมูลพื้นที่ขัดข้องชั่วคราว กรุณาลองกดปุ่ม "รายงาน" ใหม่อีกครั้ง'
+    };
+  }
+  if (!record || record.mode === 'general' || (!record.type && !record.slug)) {
+    return {
+      type: 'text',
+      text: 'ยังไม่ได้ตั้งค่าพื้นที่รับผิดชอบ กรุณาตั้งค่าพื้นที่ก่อนเปิดรายงาน',
+      quickReply: quickReplyItems([
+        ['ตั้งค่าพื้นที่', WATER_LIFF, ICON_WATER]
+      ])
+    };
+  }
+  const area = findArea(record.type, record.slug);
+  if (!area) {
+    return {
+      type: 'text',
+      text: 'ไม่พบข้อมูลพื้นที่ที่ลงทะเบียนไว้ในระบบ กรุณาตั้งค่าพื้นที่ใหม่อีกครั้ง',
+      quickReply: quickReplyItems([
+        ['ตั้งค่าพื้นที่', WATER_LIFF, ICON_WATER]
+      ])
+    };
+  }
+  const envBase = typeof process !== 'undefined' && process.env && process.env.LINE_REPORT_WEBAPP_URL
+    ? String(process.env.LINE_REPORT_WEBAPP_URL).trim()
+    : '';
+  const baseUrl = String(reportBaseUrl || envBase || REPORT_WEBAPP_URL).trim();
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  const reportUrl = `${baseUrl}${sep}type=${encodeURIComponent(area.type)}&slug=${encodeURIComponent(area.slug)}&openExternalBrowser=1`;
+  return {
+    type: 'text',
+    text: `รายงานสรุปข้อมูลแหล่งน้ำ (พื้นที่: ${area.name})\nกดเปิดรายงาน PDF ด้านล่าง`,
+    quickReply: quickReplyItems([
+      ['เปิดรายงาน PDF', reportUrl, ICON_WATER]
+    ])
+  };
+}
+
 export const BACK_TO_ENTRY = 'action=back-to-entry';
 export const BACK_TO_ENTRY_FAIL_TEXT = 'กลับสู่เมนูหลักไม่สำเร็จ กรุณากดอีกครั้ง';
 
@@ -130,7 +174,7 @@ export function createWebhookHandler(deps = {}) {
     for (const ev of events) {
       if (!ev || ev.type !== 'postback') continue;
       const data = ev.postback && ev.postback.data;
-      if (data !== 'action=dashboard' && data !== 'action=admin' && data !== CHOOSE_GENERAL && data !== BACK_TO_ENTRY) continue;
+      if (data !== 'action=dashboard' && data !== 'action=admin' && data !== REPORT_ACTION && data !== CHOOSE_GENERAL && data !== BACK_TO_ENTRY) continue;
       const replyToken = ev.replyToken;
       const userId = ev.source && ev.source.userId;
       if (typeof replyToken !== 'string' || !replyToken || typeof userId !== 'string' || !userId) continue;
@@ -156,6 +200,19 @@ export function createWebhookHandler(deps = {}) {
           record = null;
         }
         message = buildDashboardMessage(record, { perArea: Boolean(deps.perArea) });
+      } else if (data === REPORT_ACTION) {
+        let record = null;
+        let storageError = false;
+        try {
+          record = deps.registrations ? await deps.registrations.get(userId) : null;
+        } catch (error) {
+          console.error('line-webhook registrations.get error:', error && error.message ? error.message : 'storage_error');
+          storageError = true;
+        }
+        message = buildReportMessage(record, {
+          reportBaseUrl: deps.reportBaseUrl,
+          storageError
+        });
       } else {
         message = buildAdminMessage();
       }

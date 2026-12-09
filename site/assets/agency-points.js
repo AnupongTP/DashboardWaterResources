@@ -151,7 +151,7 @@
         amphoe,
         tambon: stripTambon(r.tambon),
         moo: cleanStr(r.moo),
-        village: null,
+        village: cleanStr(r.village) || null,
         name: null,
         owner: null,
         problem: null,

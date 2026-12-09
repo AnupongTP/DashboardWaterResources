@@ -83,25 +83,67 @@
     const NL = global.NearLogic;
     if (!map || !cbD || !cbP || typeof L === 'undefined' || !NL) return;
 
-    // ซ่อนกล่องคำอธิบายมุมซ้ายล่างชั่วคราวขณะมี popup เปิด (กันกล่องบัง popup บนจอเล็ก)
+    // ซ่อนกล่องคำอธิบายมุมซ้ายล่างชั่วคราวขณะมี popup เปิดในโหมดเต็มจอ (CSS จำกัดเฉพาะ .map-fullscreen)
     const mapEl = map.getContainer();
     map.on('popupopen', () => mapEl.classList.add('map-popup-open'));
     map.on('popupclose', () => mapEl.classList.remove('map-popup-open'));
 
+    const stageEl = mapEl && mapEl.closest ? mapEl.closest('.map-stage') : null;
+    const mountedControls = [];
+
+    function placeLegendNodeBelow(el, isWb) {
+      const home = $('mapLayerLegends') || el._lddHomeParent;
+      el.classList.remove('ldd-wb-legend--map');
+      if (!home) return;
+      if (isWb && caLegend && caLegend.parentNode === home) {
+        home.insertBefore(el, caLegend);
+      } else {
+        home.appendChild(el);
+      }
+    }
+
+    function syncAllLegends(isFull) {
+      mountedControls.forEach((entry) => {
+        if (isFull) {
+          if (!entry.ctl) {
+            const ctl = L.control({ position: 'bottomleft' });
+            ctl.onAdd = () => {
+              entry.el.classList.add('ldd-wb-legend--map');
+              if (!entry.eventsBound) {
+                L.DomEvent.disableClickPropagation(entry.el);
+                L.DomEvent.disableScrollPropagation(entry.el);
+                entry.eventsBound = true;
+              }
+              return entry.el;
+            };
+            ctl.addTo(map);
+            entry.ctl = ctl;
+          }
+        } else {
+          if (entry.ctl) {
+            map.removeControl(entry.ctl);
+            entry.ctl = null;
+          }
+          placeLegendNodeBelow(entry.el, entry.isWb);
+        }
+      });
+    }
+
     function attachLegend(el, titleText, items) {
       if (!el) return;
       buildLegend(el, titleText, items);
-      const legendCtl = L.control({ position: 'bottomleft' });
-      legendCtl.onAdd = () => {
-        el.classList.add('ldd-wb-legend--map');
-        L.DomEvent.disableClickPropagation(el);
-        L.DomEvent.disableScrollPropagation(el);
-        return el;
-      };
-      legendCtl.addTo(map);
+      el._lddHomeParent = $('mapLayerLegends') || el.parentNode;
+      mountedControls.push({ el, ctl: null, eventsBound: false, isWb: el === wbLegend });
     }
     attachLegend(wbLegend, 'พื้นที่แหล่งน้ำ', WB_TYPES);
     attachLegend(caLegend, 'พื้นที่โครงการ ปี 50–69', CA_GROUPS);
+    syncAllLegends(Boolean(stageEl && stageEl.classList.contains('map-fullscreen')));
+    global.addEventListener('map-fullscreen-change', (ev) => {
+      const detail = ev && ev.detail;
+      if (!stageEl || !detail || detail.stageId === stageEl.id) {
+        syncAllLegends(Boolean(detail && detail.isFull));
+      }
+    });
 
     const AR = global.AreaResponsibility;
     let route = opts.route;

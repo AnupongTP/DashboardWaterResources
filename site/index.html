@@ -834,9 +834,11 @@ canvas{max-width:100%!important;}
 .exec-hero-map{flex:1.4 1 460px;min-width:360px;}
 .exec-hero-map{background:#fff;border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(13,71,161,.08);display:flex;flex-direction:column;}
 .exec-hero-map h3{flex:none;}
-.exec-hero-map .map-stage{flex:1;display:flex;flex-direction:column;min-height:380px;}
-.exec-hero-map #map{flex:1;height:auto;min-height:380px;}
+.exec-hero-map .map-stage{flex:1;display:flex;flex-direction:column;min-height:460px;}
+.exec-hero-map #map{flex:1;height:auto;min-height:460px;}
 .exec-hero-map .map-legend{flex:none;}
+.map-layer-legends{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;margin-top:8px;}
+.map-layer-legends:not(:has(> :not([hidden]))){display:none;margin-top:0;}
 .map-stage{position:relative;}
 .map-layer-control{position:absolute;top:10px;right:10px;z-index:500;font-family:'Sarabun',sans-serif;}
 .mlc-toggle{background:linear-gradient(135deg,#0d47a1,#1976d2);color:#fff;border:none;border-radius:999px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;box-shadow:0 2px 10px rgba(13,71,161,.3);display:flex;align-items:center;gap:6px;font-family:'Sarabun',sans-serif;}
@@ -867,7 +869,7 @@ canvas{max-width:100%!important;}
    The map-stage is already flex:1, so the extra space becomes usable map area rather
    than an empty block below the map. Mobile/tablet keep their existing fixed minimum. */
 @media (min-width:981px){.exec-hero-map{align-self:stretch;}}
-@media (max-width:980px){.exec-hero-cards,.exec-hero-map{flex-basis:100%;min-width:0;}.exec-hero-map .map-stage,.exec-hero-map #map{min-height:380px;}}
+@media (max-width:980px){.exec-hero-cards,.exec-hero-map{flex-basis:100%;min-width:0;}.exec-hero-map .map-stage,.exec-hero-map #map{min-height:440px;}}
 
 /* กราฟ "สัดส่วนสภาพการใช้งาน" และ "ปริมาตรน้ำรวมตามประเภท" — แยกเป็นแถวของตัวเอง เป็นการ์ดเดี่ยวๆ ไม่ได้ซ้อนอยู่ในกล่องแผนที่ */
 .exec-charts-pair{margin-top:16px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
@@ -1304,7 +1306,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
   .exec-hero{gap:12px;}
   .exec-hero-cards,.exec-hero-map{min-width:0;flex-basis:100%;}
   .exec-hero-map{padding:12px;}
-  .exec-hero-map .map-stage,.exec-hero-map #map{min-height:330px;}
+  .exec-hero-map .map-stage,.exec-hero-map #map{min-height:420px;}
   .map-layer-control{top:8px;right:8px;max-width:calc(100% - 16px);}
   .mlc-panel{min-width:min(270px,calc(100vw - 44px));max-width:calc(100vw - 44px);}
   .chart-box,.chart-box-wide,.panel{padding:13px 12px;}
@@ -1557,8 +1559,6 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
               <label class="mlc-opt"><input type="checkbox" id="gwLayerGwav"><span class="mlc-dot gw-dot-gwav"></span>ศักยภาพน้ำบาดาล (GWAV)</label>
               <label class="mlc-opt"><input type="checkbox" id="gwLayerHydro"><span class="mlc-dot gw-dot-hydro"></span>ชั้นหินอุ้มน้ำ</label>
               <div id="gwLayerNote" class="gw-layer-note"></div>
-              <div id="gwGwavLegend" class="gw-gwav-legend" hidden><div class="gwl-title">ศักยภาพน้ำบาดาล (GWAV)</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bfdbfe"></i><i style="background:#60a5fa"></i><i style="background:#2563eb"></i><i style="background:#1e3a8a"></i></span>น้ำจืด</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bbf7d0"></i><i style="background:#4ade80"></i><i style="background:#16a34a"></i><i style="background:#14532d"></i></span>น้ำกร่อย</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#fecaca"></i><i style="background:#f87171"></i><i style="background:#dc2626"></i><i style="background:#7f1d1d"></i></span>น้ำเค็ม</div><div class="gwl-note">สีอ่อน → เข้ม = สูบน้ำได้น้อย → มาก<br>(ต่ำกว่า 2 ถึงมากกว่า 20 ลบ.ม./ชม.)</div>
-              </div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ข้อมูลกรมพัฒนาที่ดิน</div>
               <label class="mlc-opt"><input type="checkbox" id="lddLayerDams"><span class="mlc-dot ldd-dot-dam"></span>ฝายชะลอน้ำ</label>
@@ -1574,8 +1574,6 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
                 <div class="mlc-mini-list" id="lddCaGroupList"></div>
               </div>
               <div id="lddLayerNote" class="gw-layer-note"></div>
-              <div id="lddWbLegend" class="ldd-wb-legend" hidden></div>
-              <div id="lddCaLegend" class="ldd-wb-legend ldd-ca-legend" hidden></div>
               <div class="mlc-divider"></div>
               <div class="mlc-section-title">ชั้นข้อมูลอ้างอิง</div>
             <label class="mlc-opt mlc-parent"><input type="checkbox" id="mlcStreamEnable"><span class="mlc-dot" style="background:#38bdf8;"></span>เส้นทางน้ำ</label>
@@ -1583,6 +1581,12 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
           </div>
         </div>
         <div class="map-legend" id="mapLegend"></div>
+        <div class="map-layer-legends" id="mapLayerLegends">
+          <div id="gwGwavLegend" class="gw-gwav-legend" hidden><div class="gwl-title">ศักยภาพน้ำบาดาล (GWAV)</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bfdbfe"></i><i style="background:#60a5fa"></i><i style="background:#2563eb"></i><i style="background:#1e3a8a"></i></span>น้ำจืด</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#bbf7d0"></i><i style="background:#4ade80"></i><i style="background:#16a34a"></i><i style="background:#14532d"></i></span>น้ำกร่อย</div><div class="gwl-row"><span class="gwl-ramp"><i style="background:#fecaca"></i><i style="background:#f87171"></i><i style="background:#dc2626"></i><i style="background:#7f1d1d"></i></span>น้ำเค็ม</div><div class="gwl-note">สีอ่อน → เข้ม = สูบน้ำได้น้อย → มาก<br>(ต่ำกว่า 2 ถึงมากกว่า 20 ลบ.ม./ชม.)</div>
+          </div>
+          <div id="lddWbLegend" class="ldd-wb-legend" hidden></div>
+          <div id="lddCaLegend" class="ldd-wb-legend ldd-ca-legend" hidden></div>
+        </div>
       </div>
     </div>
     <div class="exec-charts-pair">
@@ -1961,6 +1965,7 @@ footer.note{margin-top:20px;font-size:11.5px;color:#9aa8b0;text-align:center;pad
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script src="./assets/cluster-icon.js"></script>
 <script src="./assets/map-popup.js"></script>
+<script src="./assets/map-locate.js"></script>
 <link rel="stylesheet" href="./assets/map-point-count.css">
 <script src="./assets/map-point-count.js"></script>
 <link rel="stylesheet" href="./assets/groundwater-layers.css">
@@ -2713,6 +2718,7 @@ function toggleMapFullscreen(stageId, whichMap, btnEl){
   if(!stage) return;
   var isFull = stage.classList.toggle('map-fullscreen');
   document.body.classList.toggle('map-fullscreen-lock', isFull);
+  window.dispatchEvent(new CustomEvent('map-fullscreen-change', { detail: { stageId: stageId, whichMap: whichMap, isFull: isFull } }));
   if(btnEl){ btnEl.innerHTML = isFull?'✕':'⛶'; btnEl.title = isFull?'ย่อกลับ':'ขยายดูรายละเอียด'; }
   setTimeout(function(){
     var m = whichMap==='hero' ? map : (whichMap==='damaged' ? damagedMap : (whichMap==='net' ? window.__netMap : null));
@@ -2749,6 +2755,7 @@ function addMapExpandControl(mapInstance, stageId, whichMap){
     return div;
   };
   ctrl.addTo(mapInstance);
+  if(window.MapLocate) window.MapLocate.add(mapInstance);
 }
 
 

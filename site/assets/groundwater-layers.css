@@ -22,8 +22,9 @@
 /* popup บ่อบาดาล: ฟอนต์/ขนาดเดียวกับ popup แหล่งน้ำของแผนที่หลัก (buildExecPopup) */
 .gw-well-popup{font-family:'Sarabun',sans-serif;font-size:13px;line-height:1.8;color:#333;}
 .gw-well-popup b{color:#1c1b4b;font-weight:700;}
-/* คำอธิบายสี GWAV แบบกล่องเล็กมุมซ้ายล่างของแผนที่ */
+/* คำอธิบายสี GWAV แบบกล่องเล็กมุมซ้ายล่างของแผนที่ (เฉพาะโหมดเต็มจอ) และกล่องใต้แผนที่ */
 .gw-gwav-legend.gw-gwav-legend--map{margin:0 0 8px 8px;padding:6px 8px;max-width:210px;background:rgba(255,255,255,.94);border:1px solid #e4e0fb;border-radius:10px;box-shadow:0 4px 12px rgba(28,27,75,.18);font-family:'Sarabun',sans-serif;font-size:10.5px;line-height:1.45;}
+#mapLayerLegends .gw-gwav-legend{margin:0;padding:8px 10px;background:#fff;border:1px solid #e4e0fb;border-radius:10px;box-shadow:0 2px 8px rgba(61,42,170,.06);font-family:'Sarabun',sans-serif;font-size:11px;line-height:1.45;color:#1c1b4b;max-width:100%;box-sizing:border-box;}
 .gw-gwav-legend--map .gwav-title{font-size:11px;}
 /* คำอธิบายสี GWAV แบบอ่านง่าย (ชุดเดียวกับ /near/) */
 .gw-gwav-legend .gwl-title{font-weight:800;font-size:11.5px;margin-bottom:3px}

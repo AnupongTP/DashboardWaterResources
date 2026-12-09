@@ -315,6 +315,7 @@ function initMapFullscreenControl(){
     }
   });
   map.addControl(new FullscreenControl());
+  if(window.MapLocate) window.MapLocate.add(map);
 
   document.addEventListener('keydown', e=>{
     if(e.key === 'Escape' && getMapFullscreenTarget().classList.contains('pseudo-fullscreen')){

@@ -3409,17 +3409,18 @@ function buildScopedVolumeGroups(records, recordTambon, volumeOf, authority) {
     })).sort((a, b) => b.volume - a.volume)
   })).sort((a, b) => b.volume - a.volume);
 }
-function buildScopedCountGroups(records, recordTambon, authority, maintenanceChecks) {
+function buildScopedCountGroups(records, recordTambon, authority, maintenanceChecks, matchesRate) {
   const tambons = new Map();
   for (const record of records) {
     const weed = maintenanceChecks && maintenanceChecks.weed(record) ? 1 : 0;
     const shallow = maintenanceChecks && maintenanceChecks.shal(record) ? 1 : 0;
     const total = maintenanceChecks ? weed + shallow : 1;
     if (!total) continue;
+    const matched = matchesRate && matchesRate(record) ? 1 : 0;
     const tambon = recordTambon(record) || '';
     let group = tambons.get(tambon);
     if (!group) {
-      group = { tambon, total: 0, weed: 0, shallow: 0, villages: new Map() };
+      group = { tambon, total: 0, weed: 0, shallow: 0, matched: 0, villages: new Map() };
       tambons.set(tambon, group);
     }
     const moo = AREA.normalizeMoo(record.moo);
@@ -3427,7 +3428,7 @@ function buildScopedCountGroups(records, recordTambon, authority, maintenanceChe
     const key = scopedVillageKey(tambon,moo,name);
     let village = group.villages.get(key);
     if (!village) {
-      village = { key, moo, name, configuredName: '', total: 0, weed: 0, shallow: 0 };
+      village = { key, moo, name, configuredName: '', total: 0, weed: 0, shallow: 0, matched: 0 };
       group.villages.set(key, village);
     }
     if (moo !== null && !village.configuredName) {
@@ -3439,6 +3440,7 @@ function buildScopedCountGroups(records, recordTambon, authority, maintenanceChe
       tally.total += total;
       tally.weed += weed;
       tally.shallow += shallow;
+      tally.matched += matched;
     }
   }
   const byTotal = (a, b) => b.total - a.total;
@@ -3449,6 +3451,10 @@ function buildScopedCountGroups(records, recordTambon, authority, maintenanceChe
       name: configuredName || village.name,
     })).sort(byTotal),
   })).sort(byTotal);
+}
+function countScopedKnownVillages(groups) {
+  return groups.reduce((count, group) =>
+    count + group.villages.filter((village) => village.moo !== null || village.name).length, 0);
 }
 function runBuildExec(){
   var EDATA   = getExecData();
@@ -3553,12 +3559,21 @@ function runBuildExec(){
 
   var openKpi = window.__openKpiKey || '';
   var hintByKey = {types:'ตามประเภท',tambon:'ตามตำบล',problemcount:'ตามประเภทปัญหา'};
-  if(AUTHORITY_ROUTE.kind==='authority') hintByKey.volume='ตามหมู่บ้าน';
-  if(AUTHORITY_ROUTE.kind==='authority') hintByKey.total=hintByKey.maintenance='ตามหมู่บ้าน';
+  const authorityVillageGroups = AUTHORITY_ROUTE.kind==='authority'
+    ? buildScopedCountGroups(ALL_EXEC, recTb, LOCKED_AUTHORITY, null) : null;
+  const coverageCard = authorityVillageGroups !== null && openKpi==='tambon';
+  const areaCard = authorityVillageGroups !== null ? {
+    value: fmtN(countScopedKnownVillages(authorityVillageGroups)),
+    label: 'หมู่บ้านที่มีข้อมูล',
+    subline: 'พบแหล่งน้ำ '+fmtN(N_ALL)+' แห่งตามตัวกรอง',
+  } : WRS_KPI.tambons;
+  if(authorityVillageGroups !== null){
+    for(const key of ['total','tambon','usable','damaged','maintenance','volume']) hintByKey[key]='ตามหมู่บ้าน';
+  }
   document.getElementById('execKpi').innerHTML=[
     {v:WRS_KPI.total.value,l:WRS_KPI.total.label,s:WRS_KPI.total.subline,cls:'',key:'total',icon:'💧'},
     {v:WRS_KPI.types.value,l:WRS_KPI.types.label,s:WRS_KPI.types.subline,cls:'',key:'types',icon:'🗂️'},
-    {v:WRS_KPI.tambons.value,l:WRS_KPI.tambons.label,s:WRS_KPI.tambons.subline,cls:'teal',key:'tambon',icon:'🏘️'},
+    {v:areaCard.value,l:areaCard.label,s:areaCard.subline,cls:'teal',key:'tambon',icon:'🏘️'},
     {v:WRS_KPI.usableRate.value,l:WRS_KPI.usableRate.label,s:WRS_KPI.usableRate.subline,cls:'ok',key:'usable',icon:'✅'},
     {v:WRS_KPI.damagedRate.value,l:WRS_KPI.damagedRate.label,s:WRS_KPI.damagedRate.subline,cls:'danger',key:'damaged',icon:'🛠️'},
     {v:WRS_KPI.damagedCount.value,l:WRS_KPI.damagedCount.label,s:WRS_KPI.damagedCount.subline,cls:'danger',key:'problemcount',icon:'❗'},
@@ -3629,31 +3644,47 @@ function runBuildExec(){
       el.classList.add('open');
       return;
     }
-    if(AUTHORITY_MODE && (openKpi==='total' || openKpi==='maintenance')){
+    const rateCard = openKpi==='usable' || openKpi==='damaged';
+    if(AUTHORITY_MODE && (openKpi==='total' || openKpi==='maintenance' || rateCard || coverageCard)){
       const maintenance = openKpi==='maintenance';
-      const groups = buildScopedCountGroups(maintenance ? STAT_DATA : ALL_EXEC, recTb, LOCKED_AUTHORITY,
-        maintenance ? { weed, shal } : null);
-      const color = maintenance ? '#e65100' : '#1565c0';
-      const title = (maintenance ? 'จำนวนที่ต้องบำรุงรักษา (วัชพืช + ตื้นเขิน)' : 'จำนวนแหล่งน้ำทั้งหมด')
+      const matchRate = rateCard ? (openKpi==='usable' ? ok : dam) : null;
+      const groups = !maintenance && !rateCard && authorityVillageGroups !== null
+        ? authorityVillageGroups
+        : buildScopedCountGroups(maintenance || rateCard ? STAT_DATA : ALL_EXEC, recTb, LOCKED_AUTHORITY,
+          maintenance ? { weed, shal } : null, matchRate);
+      const color = {total:'#1565c0',tambon:'#00838f',usable:'#2e7d32',damaged:'#c62828',maintenance:'#e65100'}[openKpi];
+      const title = ({
+        total:'จำนวนแหล่งน้ำทั้งหมด', tambon:'หมู่บ้านที่มีข้อมูล',
+        usable:'อัตราการใช้งานได้', damaged:'อัตราแหล่งน้ำมีปัญหา',
+        maintenance:'จำนวนที่ต้องบำรุงรักษา (วัชพืช + ตื้นเขิน)',
+      })[openKpi]
         + (DISTRICT_MODE ? ' แยกตามตำบล' : ' แยกตามหมู่บ้าน');
+      const rateOf = (tally) => tally.matched / tally.total * 100;
+      const compare = rateCard
+        ? (a,b) => rateOf(b) - rateOf(a) || b.total - a.total
+        : (a,b) => b.total - a.total;
+      if(rateCard) groups.sort(compare);
       const tambonLabel = (tambon) => tambon || 'ไม่ระบุตำบล';
       const villageLabel = (village) => [village.moo === null ? '' : 'ม.' + village.moo, village.name]
         .filter(Boolean).join(' ') || 'ไม่ระบุหมู่บ้าน';
       const bar = (label, tally, max) => {
-        const value = maintenance
-          ? 'วัชพืช '+fmtN(tally.weed)+' + ตื้นเขิน '+fmtN(tally.shallow)
-          : fmtN(tally.total)+' แห่ง';
+        let value = fmtN(tally.total)+' แห่ง';
+        if(maintenance) value = 'วัชพืช '+fmtN(tally.weed)+' + ตื้นเขิน '+fmtN(tally.shallow);
+        if(rateCard) value = fmtN(tally.matched)+'/'+value+' ('+fmtN(Number(rateOf(tally).toFixed(1)))+'%)';
+        const width = rateCard ? rateOf(tally) : (tally.total/max*100).toFixed(1);
         return '<span class="lbl" title="'+escHtml(label)+'">'+escHtml(label)+'</span>'
           +'<span class="bar-track" aria-hidden="true"><span class="bar-fill" style="display:block;width:'
-          +(tally.total/max*100).toFixed(1)+'%;background:'+color+'"></span></span>'
+          +width+'%;background:'+color+'"></span></span>'
           +'<span class="bar-val" style="color:'+color+'">'+value+'</span>';
       };
       const villageRow = (label, tally, max) =>
         renderScopedVillageButton(tally.key,bar(label,tally,max));
       let body;
       if(!groups.length){
+        const empty = rateCard ? 'ไม่พบข้อมูลสำหรับคำนวณอัตรา'
+          : (maintenance ? 'ไม่พบรายการที่ต้องบำรุงรักษา' : 'ไม่พบข้อมูลแหล่งน้ำ');
         body = '<div style="color:#6b6893;font-size:12px;padding:8px 0;">'
-          +(maintenance ? 'ไม่พบรายการที่ต้องบำรุงรักษา' : 'ไม่พบข้อมูลแหล่งน้ำ')+'</div>';
+          +empty+'</div>';
       } else if(DISTRICT_MODE){
         body = groups.map((group) => {
           const label = tambonLabel(group.tambon);
@@ -3664,8 +3695,9 @@ function runBuildExec(){
               +'" aria-pressed="'+selected+'" data-count-tambon="'+escHtml(group.tambon)+'">'+parentBar+'</button>'
             : '<div class="bar-row kpi-volume-village-row">'+parentBar+'</div>';
           const expanded = crossFilter.village?.tambon === group.tambon;
+          const villages = rateCard ? group.villages.slice().sort(compare) : group.villages;
           return '<div class="kpi-volume-tambon">'+parent+'<details'+(expanded ? ' open' : '')+'><summary aria-label="ดูหมู่บ้านใน'+escHtml(label)+'">ดูหมู่บ้าน</summary>'
-            +group.villages.map((village) => villageRow(villageLabel(village),village,group.villages[0].total)).join('')
+            +villages.map((village) => villageRow(villageLabel(village),village,villages[0].total)).join('')
             +'</details></div>';
         }).join('');
       } else {
@@ -3673,7 +3705,7 @@ function runBuildExec(){
         const villages = groups.flatMap((group) => group.villages.map((village) => ({
           ...village,
           label: villageLabel(village)+(showTambon ? ' · '+(group.tambon ? 'ต.' : '')+tambonLabel(group.tambon) : ''),
-        }))).sort((a,b) => b.total - a.total);
+        }))).sort(compare);
         body = villages.map((village) => villageRow(village.label,village,villages[0].total)).join('');
       }
       const hint = scopedVillageFilterHint(groups);

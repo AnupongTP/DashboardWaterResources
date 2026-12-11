@@ -26,6 +26,30 @@
 
   const hasCoords = (o) => o && Number.isFinite(o.lat) && Number.isFinite(o.lng);
 
+  function agencySurfaceName(record) {
+    const name = String(record.name ?? '').trim();
+    if (name || record.layer !== 'ponds') return name || record.type;
+    const moo = String(record.moo ?? '').trim();
+    const tambon = String(record.tambon ?? '').trim();
+    const year = String(record.extra?.year ?? '').trim();
+    return [record.type, moo && `ม.${moo}`, tambon && `ต.${tambon}`, year && `(ปี ${year})`]
+      .filter(Boolean).join(' ');
+  }
+
+  async function loadSurfaceRecords(loadSurvey, loadAgency) {
+    const [survey, agency] = await Promise.allSettled([
+      Promise.resolve().then(loadSurvey),
+      Promise.resolve().then(loadAgency)
+    ]);
+    const surveyFailed = survey.status === 'rejected';
+    const agencyResult = agency.status === 'fulfilled' ? agency.value : null;
+    const agencyFailed = !agencyResult || agencyResult.failed.some((layer) => layer === 'dams' || layer === 'ponds');
+    const agencySurface = (agencyResult?.records || [])
+      .filter((r) => r.layer === 'dams' || r.layer === 'ponds')
+      .map((r) => ({ ...r, name: agencySurfaceName(r) }));
+    return { records: (surveyFailed ? [] : survey.value).concat(agencySurface), surveyFailed, agencyFailed };
+  }
+
   // รูปจาก Google Drive → ลิงก์ thumbnail (แบบเดียวกับแดชบอร์ดหลัก ใช้ได้ใน LINE webview)
   function firstImage(imglink) {
     const links = String(imglink || '').match(/https?:\/\/[^\s,]+/gi) || [];
@@ -38,11 +62,14 @@
 
   // whitelist ฟิลด์ — ห้ามมี phone
   function buildSurfaceItem(r, origin) {
+    const status = usability(r.problem);
     return {
       kind: 'surface', id: r.id, name: r.name || null, type: r.type || null,
       tambon: r.tambon || null, village: r.village || null, moo: r.moo ?? null,
-      owner: r.owner || null, problem: r.problem || null, status: usability(r.problem),
+      owner: r.owner || null, problem: r.problem || null, status,
+      showStatus: r.layer !== 'ponds' || status !== 'unknown',
       volume: r.volume ?? null, depth: r.depth ?? null, image: firstImage(r.imglink),
+      agencySurface: r.layer === 'dams' || r.layer === 'ponds',
       lat: r.lat, lng: r.lng, distance: haversineMeters(origin, r)
     };
   }
@@ -183,7 +210,7 @@
 
   global.NearLogic = Object.freeze({
     RADIUS_STEPS, DEFAULT_RADIUS, NEARBY_WELL_RADIUS,
-    haversineMeters, usability, buildSurfaceItem, buildWellItem, expandWells, itemsWithin,
+    haversineMeters, usability, buildSurfaceItem, buildWellItem, expandWells, itemsWithin, loadSurfaceRecords,
     pointInPolygon, featureAt, median, nearbyWellStats, hasSurfaceWithin, tdsLabel, gwavStyle
   });
 })(window);

@@ -5,9 +5,14 @@
   const $ = (id) => document.getElementById(id);
   const PHAYAO = [19.166, 99.902];
   // คัดลอกจาก site/index.html ~2084–2092 ถ้าแก้ที่หน้าหลักต้องตามแก้ที่นี่
-  const TYPE_COLORS = { 'ฝาย': '#0e7490', 'อ่างเก็บน้ำ': '#1d4ed8', 'อ่างเก็บน้ำ/ ถังเก็บน้ำ': '#1d4ed8', 'ห้วย/คลอง': '#0d9488', 'ลำน้ำ/แม่น้ำ': '#1e40af', 'สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)': '#7c3aed', 'บ่อน้ำตื้น/บ่อตอก/บ่อวง': '#c2410c', 'ประตูน้ำ': '#be185d', 'สถานีสูบน้ำไฟฟ้า': '#15803d', 'บ่อบาดาล': '#b45309', 'รางส่งน้ำ/ท่อส่งน้ำ': '#0369a1', 'บ่อน้ำ (ตามธรรมชาติ)': '#a21caf' };
+  const TYPE_COLORS = {
+    'ฝาย': '#0e7490', 'อ่างเก็บน้ำ': '#1d4ed8', 'อ่างเก็บน้ำ/ ถังเก็บน้ำ': '#1d4ed8', 'ห้วย/คลอง': '#0d9488',
+    'ลำน้ำ/แม่น้ำ': '#1e40af', 'สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)': '#7c3aed', 'บ่อน้ำตื้น/บ่อตอก/บ่อวง': '#c2410c',
+    'ประตูน้ำ': '#be185d', 'สถานีสูบน้ำไฟฟ้า': '#15803d', 'บ่อบาดาล': '#b45309', 'รางส่งน้ำ/ท่อส่งน้ำ': '#0369a1',
+    'บ่อน้ำ (ตามธรรมชาติ)': '#a21caf', 'ฝายชะลอน้ำ': '#65a30d', 'บ่อจิ๋ว': '#db2777'
+  };
   const TYPE_ICONS = {
-    'ฝาย': '🚧', 'บ่อบาดาล': '🕳️', 'สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)': '⛲', 'อ่างเก็บน้ำ': '🏞️', 'ประตูน้ำ': '🚪', 'สถานีสูบน้ำไฟฟ้า': '⚡',
+    'ฝาย': '🚧', 'ฝายชะลอน้ำ': '🚧', 'บ่อจิ๋ว': '⛲', 'บ่อบาดาล': '🕳️', 'สระน้ำ/บ่อน้ำ(มนุษย์สร้าง)': '⛲', 'อ่างเก็บน้ำ': '🏞️', 'ประตูน้ำ': '🚪', 'สถานีสูบน้ำไฟฟ้า': '⚡',
     'อ่างเก็บน้ำ/ ถังเก็บน้ำ': '🛢️', 'ห้วย/คลอง': '🌊', 'ลำน้ำ/แม่น้ำ': '🛶', 'บ่อน้ำตื้น/บ่อตอก/บ่อวง': '🪣', 'รางส่งน้ำ/ท่อส่งน้ำ': '🚰', 'บ่อน้ำ (ตามธรรมชาติ)': '🐟'
   };
   const typeIcon = (t) => TYPE_ICONS[t] || '💧';
@@ -17,19 +22,18 @@
     outside: 'ตำแหน่งอยู่นอกจังหวัดพะเยา — ลองแตะบนแผนที่ในจังหวัด',
     empty: 'ไม่พบแหล่งน้ำในรัศมีนี้ — ลองขยายรัศมี',
     noSurface: 'พื้นที่นี้ยังไม่มีข้อมูลแหล่งน้ำผิวดิน',
-    noGround: 'ไม่มีข้อมูลน้ำบาดาลตรงนี้',
     loadFail: 'โหลดข้อมูลแหล่งน้ำไม่สำเร็จ',
+    agencyFail: 'โหลดข้อมูลฝายชะลอน้ำหรือบ่อจิ๋วไม่สำเร็จ',
     wellsFail: 'โหลดข้อมูลบ่อบาดาลไม่สำเร็จ',
     groundFail: 'โหลดข้อมูลชั้นน้ำบาดาลไม่สำเร็จ',
     boundsFail: 'โหลดข้อมูลขอบเขตพื้นที่ไม่สำเร็จ',
-    note: 'ข้อมูลประมาณการจากกรมทรัพยากรน้ำบาดาล ใช้ประกอบการตัดสินใจเบื้องต้น',
     hint: 'หรือแตะบนแผนที่เพื่อเลือกตำแหน่ง'
   };
 
   const state = {
     surface: [], wells: [], province: null, amphoe: null, tambon: null,
     gwav: null, hydro: null, gwavPromise: null, hydroPromise: null,
-    origin: null, tambonName: '', amphoeName: '', surfaceFailed: false, wellsFailed: false, boundsFailed: false, groundTried: false,
+    origin: null, surfaceFailed: false, agencySurfaceFailed: false, wellsFailed: false, boundsFailed: false,
     items: [], markers: []
   };
 
@@ -37,14 +41,14 @@
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const setStatus = (t, warn) => { const el = $('nearStatus'); el.textContent = t || ''; el.classList.toggle('warn', !!warn); };
   // ข้อความเตือนข้อมูลที่โหลดไม่สำเร็จ
-  const loadWarnings = () => [state.surfaceFailed && MSG.loadFail, state.wellsFailed && MSG.wellsFail, state.boundsFailed && MSG.boundsFail].filter(Boolean);
+  const loadWarnings = () => [state.surfaceFailed && MSG.loadFail, state.agencySurfaceFailed && MSG.agencyFail,
+    state.wellsFailed && MSG.wellsFail, state.boundsFailed && MSG.boundsFail].filter(Boolean);
   const showLoadWarnings = () => { const w = loadWarnings(); setStatus(w.join(' · '), w.length > 0); };
   const fmtDist = (m) => (m < 1000 ? Math.round(m) + ' ม.' : (m / 1000).toFixed(1) + ' กม.');
   const fmtRadius = (m) => (m < 1000 ? m + ' ม.' : (m / 1000) + ' กม.');
   const fmtNum = (v, unit) => (v == null ? '-' : v + (unit ? ' ' + unit : ''));
   const STATUS_LABEL = { ok: 'ใช้งานได้', problem: 'มีปัญหา', unknown: 'ไม่ทราบ' };
   const badge = (s) => `<span class="badge badge-${s}">${STATUS_LABEL[s] || 'ไม่ทราบ'}</span>`;
-  const stripTambon = (n) => String(n || '').replace(/^ต\./, '').trim();
 
   async function fetchJson(url) {
     const r = await fetch(url);
@@ -101,6 +105,38 @@
     return `<div class="popup-damage-badge">⚠️ ${esc(matched.join(', '))}</div>`;
   }
 
+  function agencyPopupHtml(r) {
+    const extra = r.extra || {};
+    const coords = `${r.lat.toFixed(5)},${r.lng.toFixed(5)}`;
+    const subtitle = [`${typeIcon(r.type)} ${r.type}`, r.tambon && `ต.${r.tambon}`, r.amphoe && `อ.${r.amphoe}`];
+    const rows = [];
+    const add = (label, value, unit = '') => {
+      if (value != null && value !== '') rows.push(`<div>${label}${esc(value)}${unit}</div>`);
+    };
+    add('📅 ปี พ.ศ. ', extra.year);
+    if (r.layer === 'dams') add('📋 ', extra.project);
+    const locality = [r.village && `บ้าน${r.village}`, r.moo && `หมู่ที่ ${r.moo}`].filter(Boolean).join(' ');
+    add('🏠 ', locality);
+    if (typeof r.volume === 'number' && r.volume > 0) add('💧 ปริมาตร ', fmtPopupNum(r.volume), ' ลบ.ม.');
+    add('🔍 สถานะ: ', r.problem);
+    add('👤 ', r.owner);
+    add('🏗️ สถานะโครงสร้าง: ', r.structureStatus);
+    add('📝 ', r.note);
+    const imageUrl = String(r.imglink || '').trim();
+    if (/^https?:\/\//i.test(imageUrl)) {
+      rows.push(`<div><a class="near-agency-photo" href="${esc(imageUrl)}" target="_blank" rel="noopener noreferrer">🖼️ ดูรูปภาพ</a></div>`);
+    }
+    return `<div class="near-popup near-agency-popup">
+      <b class="near-agency-title">${esc(r.name)}</b>
+      <div class="near-agency-subtitle">${esc(subtitle.filter(Boolean).join(' · '))}</div>
+      <div class="near-agency-source">🏛️ ที่มา: กรมพัฒนาที่ดิน</div>
+      ${execProblemBadge(r.problem)}
+      <div class="near-agency-details">${rows.join('')}<div class="near-agency-coords">📍 ${coords.replace(',', ', ')}</div></div>
+      <a href="https://www.google.com/maps?q=${coords}&amp;z=17" target="_blank" rel="noopener" class="popup-nav-btn">🗺️ นำทางด้วย Google Maps</a>
+      <a href="https://maps.apple.com/?ll=${coords}&amp;q=${encodeURIComponent(r.name)}" target="_blank" rel="noopener" class="popup-apple-link">🍎 Apple Maps</a>
+    </div>`;
+  }
+
   function popupHtml(it) {
     const validCoords = Number.isFinite(it.lat) && Number.isFinite(it.lng);
     const latStr = validCoords ? it.lat.toFixed(5) : '-';
@@ -115,6 +151,7 @@
 
     if (it.kind === 'surface') {
       const raw = findRawSurface(it.id);
+      if (it.agencySurface && raw) return agencyPopupHtml(raw);
       const w = raw && raw.width != null && raw.width !== '' ? raw.width : '-';
       const l = raw && raw.length != null && raw.length !== '' ? raw.length : '-';
       const d = it.depth != null && it.depth !== '' ? it.depth : (raw && raw.depth != null && raw.depth !== '' ? raw.depth : '-');
@@ -130,33 +167,6 @@
   // ---------- render ----------
   function currentRadius() { return NL.RADIUS_STEPS[Number($('nearRadius').value)] || NL.DEFAULT_RADIUS; }
 
-  function renderGround() {
-    const card = $('nearGroundCard');
-    if (!state.origin) { card.innerHTML = ''; return; }
-    const o = state.origin;
-    const gf = state.gwav && NL.featureAt(o, state.gwav);
-    const hf = state.hydro && NL.featureAt(o, state.hydro);
-    const st = NL.nearbyWellStats(o, state.wells, state.tambonName, state.amphoeName);
-    let body = '';
-    const groundLoadFailed = !state.gwav && !state.hydro && state.groundTried;
-    if (!gf && !hf) body += `<p>${groundLoadFailed ? MSG.groundFail : MSG.noGround}</p>`;
-    else {
-      body += '<dl>';
-      if (gf) {
-        body += `<dt>สูบน้ำได้ (คาด)</dt><dd>${esc(gf.properties.yield ? gf.properties.yield + ' ลบ.ม./ชม.' : '-')}</dd>`;
-        body += `<dt>ความเค็ม</dt><dd>${esc(NL.tdsLabel(gf.properties.tds))}</dd>`;
-      }
-      if (hf) body += `<dt>ชั้นหินอุ้มน้ำ</dt><dd>${esc(hf.properties.name_th || '-')}</dd>`;
-      body += '</dl>';
-    }
-    if (st.count > 0) {
-      const src = st.source === 'nearby' ? 'บ่อใกล้เคียง' : 'ในตำบล';
-      body += `<dl><dt>บ่อใกล้เคียงลึกประมาณ</dt><dd>${esc(fmtNum(st.depthMedian, 'ม.'))}</dd>
-        <dt>สูบน้ำได้ประมาณ</dt><dd>${esc(fmtNum(st.yieldMedian, 'ลบ.ม./ชม.'))}</dd>
-        <dt>อ้างอิงจาก</dt><dd>${src} ${st.count} บ่อ</dd></dl>`;
-    }
-    card.innerHTML = `<h2>ใต้พื้นที่นี้</h2>${body}<p class="near-note">${MSG.note}</p>`;
-  }
 
   // ---------- อากาศ + ฝน/ระดับน้ำ (พยากรณ์ผ่าน /api/near-weather, น้ำเรียก thaiwater ตรง) ----------
   const THAIWATER_RAIN_URL = 'https://api-v3.thaiwater.net/api/v1/thaiwater30/public/rain_24h?province_code=56';
@@ -509,7 +519,7 @@
     if (!state.origin) return;
     // ตัดสินจากระยะ (ไม่มีแหล่งผิวดินในรัศมีสูงสุด) ไม่ใช่จากชื่อตำบล
     const maxRadius = NL.RADIUS_STEPS[NL.RADIUS_STEPS.length - 1];
-    const missingSurface = !state.surfaceFailed && $('nearToggleSurface').checked && state.surface.length
+    const missingSurface = !state.surfaceFailed && !state.agencySurfaceFailed && $('nearToggleSurface').checked && state.surface.length
       && !NL.hasSurfaceWithin(state.origin, state.surface, maxRadius);
     if (missingSurface) {
       const note = document.createElement('li');
@@ -527,8 +537,9 @@
     state.items.forEach((it, i) => {
       const li = document.createElement('li');
       const title = it.kind === 'surface' ? (it.name || 'แหล่งน้ำผิวดิน') : 'บ่อบาดาล ' + (it.code || '');
-      li.innerHTML = `<div class="meta"><div class="nm"><span class="kind-tag kind-${it.kind}">${it.kind === 'surface' ? 'ผิวดิน' : 'บาดาล'}</span> ${esc(title)}${it.kind === 'surface' ? badge(it.status) : ''}</div>
-        <div class="sub">ต.${esc(it.tambon || '-')}${it.type ? ' · ' + esc(it.type) : ''}</div></div><div class="dist">${fmtDist(it.distance)}</div>`;
+      const showType = it.type && !(it.agencySurface && it.type === title);
+      li.innerHTML = `<div class="meta"><div class="nm"><span class="kind-tag kind-${it.kind}">${it.kind === 'surface' ? 'ผิวดิน' : 'บาดาล'}</span> ${esc(title)}${it.kind === 'surface' && it.showStatus ? badge(it.status) : ''}</div>
+        <div class="sub">ต.${esc(it.tambon || '-')}${showType ? ' · ' + esc(it.type) : ''}</div></div><div class="dist">${fmtDist(it.distance)}</div>`;
       li.addEventListener('click', () => {
         const m = state.markers[i];
         if (!m) return;
@@ -591,20 +602,18 @@
     wellGroup.addLayers(batch.well);
     const ns = state.items.filter((i) => i.kind === 'surface').length;
     const nw = state.items.length - ns;
-    const nsOk = state.items.filter((i) => i.kind === 'surface' && i.status === 'ok').length;
-    $('nearSummary').textContent = `ในรัศมี ${fmtRadius(radius)} แหล่งน้ำผิวดิน ${ns} แห่ง (ใช้งานได้ ${nsOk}) · บ่อบาดาล ${nw} บ่อ`;
+    $('nearSummary').textContent = `ในรัศมี ${fmtRadius(radius)} พบแหล่งน้ำผิวดิน ${ns} แห่ง · บ่อบาดาล ${nw} บ่อ`;
     renderList();
-    renderGround();
     renderTypeLegend();
   }
 
   // ---------- lazy layers ----------
   function loadGwav() {
-    if (!state.gwavPromise) state.gwavPromise = fetchJson('/data/groundwater/gwav.geojson').then((d) => { state.gwav = d; return d; }).catch(() => { state.gwavPromise = null; return null; }).finally(() => { state.groundTried = true; });
+    if (!state.gwavPromise) state.gwavPromise = fetchJson('/data/groundwater/gwav.geojson').then((d) => { state.gwav = d; return d; }).catch(() => { state.gwavPromise = null; return null; });
     return state.gwavPromise;
   }
   function loadHydro() {
-    if (!state.hydroPromise) state.hydroPromise = fetchJson('/data/groundwater/hydrounit.geojson').then((d) => { state.hydro = d; return d; }).catch(() => { state.hydroPromise = null; return null; }).finally(() => { state.groundTried = true; });
+    if (!state.hydroPromise) state.hydroPromise = fetchJson('/data/groundwater/hydrounit.geojson').then((d) => { state.hydro = d; return d; }).catch(() => { state.hydroPromise = null; return null; });
     return state.hydroPromise;
   }
 
@@ -649,17 +658,10 @@
     }
     showLoadWarnings();
     state.origin = origin;
-    const tf = state.tambon && NL.featureAt(origin, state.tambon);
-    state.tambonName = tf ? stripTambon(tf.properties && tf.properties.name_th) : '';
-    state.amphoeName = tf ? String((tf.properties && tf.properties.amphoe_th) || '') : '';
     if (originMarker) map.removeLayer(originMarker);
     originMarker = L.marker([lat, lng], { icon: L.divIcon({ className: '', html: '<div class="near-origin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), keyboard: false }).addTo(map);
     render(true);
     loadWeather(origin);
-    if (!state.gwav || !state.hydro) {
-      await Promise.all([loadGwav(), loadHydro()]);
-      if (state.origin === origin) renderGround();
-    }
   }
 
   // เลขคำขอ GPS: ผล GPS ที่มาช้าหลังผู้ใช้แตะแผนที่จะถูกทิ้ง
@@ -753,15 +755,19 @@
 
   // ---------- initial load ----------
   async function loadSurface() {
-    try {
+    const result = await NL.loadSurfaceRecords(async () => {
       const rows = await window.WaterData.load();
       const diag = window.__WATER_DATA_DIAGNOSTICS__;
       if (!Array.isArray(rows) || !rows.length || (diag && diag.source === 'empty-failsafe')) throw new Error('empty');
-      state.surface = rows;
-    } catch (e) {
-      state.surface = []; state.surfaceFailed = true;
-      showLoadWarnings();
-    }
+      return rows;
+    }, () => window.AgencyPoints.loadAll((url, options) => {
+      const endpoint = url === '/api/agency-points' ? window.WaterDashboardRuntime.apiUrl(url) : url;
+      return fetch(endpoint, options);
+    }));
+    state.surface = result.records;
+    state.surfaceFailed = result.surveyFailed;
+    state.agencySurfaceFailed = result.agencyFailed;
+    if (state.surfaceFailed || state.agencySurfaceFailed) showLoadWarnings();
   }
   async function loadGround() {
     try {
@@ -774,12 +780,7 @@
     } catch (e) { state.boundsFailed = true; showLoadWarnings(); /* ไม่มีขอบเขต: ข้ามการตรวจนอกจังหวัด */ }
   }
   dataReady = Promise.all([loadSurface(), loadGround()]).then(() => {
-    if (state.origin) {
-      const tf = state.tambon && NL.featureAt(state.origin, state.tambon);
-      state.tambonName = tf ? stripTambon(tf.properties && tf.properties.name_th) : state.tambonName;
-      state.amphoeName = tf ? String((tf.properties && tf.properties.amphoe_th) || '') : state.amphoeName;
-      render();
-    }
+    if (state.origin) render();
   });
   locate();
 })();

@@ -824,6 +824,80 @@ canvas{max-width:100%!important;}
 .kpi-detail .bar-row{cursor:pointer;padding:3px 4px;border-radius:6px;}
 .kpi-detail .bar-row:hover{background:#f0f5fa;}
 .kpi-detail .bar-row.bar-row-selected{background:#e3f2fd;}
+#kpiDetail .kpi-volume-tambon{
+  --volume-action-width:86px;
+  position:relative;
+  padding:3px 0;
+  border-bottom:1px solid #eae7f6;
+}
+#kpiDetail .kpi-volume-tambon:last-child{border-bottom:0;}
+#kpiDetail .kpi-volume-tambon .bar-row{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(17ch,max-content);
+  gap:8px;
+  margin:0;
+  padding:4px 6px;
+}
+#kpiDetail .kpi-volume-tambon .bar-val{grid-column:auto;grid-row:auto;min-width:0;}
+#kpiDetail .kpi-volume-tambon .bar-row .lbl{width:auto;text-align:left;line-height:1.25;}
+#kpiDetail .kpi-volume-tambon .bar-track{grid-column:auto;width:100%;height:9px;}
+#kpiDetail .kpi-volume-tambon > .bar-row{
+  width:calc(100% - var(--volume-action-width) - 6px);
+  min-height:36px;
+}
+#kpiDetail .kpi-volume-parent{font:inherit;font-size:12.5px;color:inherit;border:0;background:none;}
+#kpiDetail .kpi-volume-tambon > .bar-row .lbl{font-weight:700;}
+#kpiDetail .kpi-volume-parent:hover{background:#f0f5fa;}
+#kpiDetail .kpi-volume-parent.bar-row-selected{background:#e3f2fd;}
+#kpiDetail .kpi-volume-parent:focus-visible,
+#kpiDetail .kpi-volume-tambon summary:focus-visible{outline:3px solid #7c5cf0;outline-offset:2px;}
+#kpiDetail .kpi-volume-tambon summary{
+  position:absolute;
+  inset:7px 2px auto auto;
+  max-width:calc(var(--volume-action-width) - 4px);
+  padding:4px 7px;
+  border:1px solid #e4defa;
+  border-radius:999px;
+  background:#f7f5ff;
+  cursor:pointer;
+  color:#4b34c8;
+  font-size:12px;
+  font-weight:700;
+  line-height:1.5;
+}
+#kpiDetail .kpi-volume-tambon summary:hover,
+#kpiDetail .kpi-volume-tambon details[open] summary{background:#ede8ff;border-color:#d8cdf9;}
+#kpiDetail .kpi-volume-tambon details[open]{
+  margin:3px 2px 3px 8px;
+  padding:3px 6px;
+  border-inline-start:2px solid #d8cdf9;
+  border-radius:0 8px 8px 0;
+  background:#f7f5ff;
+}
+#kpiDetail .kpi-volume-tambon details .bar-row{min-height:30px;}
+#kpiDetail .kpi-volume-tambon details .bar-row .lbl{overflow:visible;}
+@media(max-width:820px){
+  #kpiDetail .kpi-volume-tambon .bar-row{grid-template-columns:minmax(0,1fr) auto;gap:3px 6px;}
+  #kpiDetail .kpi-volume-tambon .bar-track{grid-column:1/-1;grid-row:2;height:6px;}
+  #kpiDetail .kpi-volume-tambon .bar-val{grid-column:2;grid-row:1;}
+}
+#kpiDetail .kpi-volume-village-row{cursor:default;}
+#kpiDetail .kpi-volume-village-row:hover{background:transparent;}
+#kpiDetail button[data-village-key]{
+  width:100%;font:inherit;font-size:12.5px;color:inherit;border:0;background:none;cursor:pointer;
+}
+#kpiDetail button[data-village-key]:hover,
+#kpiDetail button[data-village-key][aria-pressed="true"]{background:#e3f2fd;}
+#kpiDetail button[data-village-key]:focus-visible{outline:3px solid #7c5cf0;outline-offset:2px;}
+#kpiDetail :is(.kpi-volume-parent,.kpi-volume-village-row) .lbl{white-space:normal;overflow-wrap:anywhere;}
+#kpiDetail .kpi-count-detail > .bar-row .lbl{width:min(32%,175px);text-align:left;}
+#kpiDetail .kpi-count-detail .bar-val{white-space:normal;overflow-wrap:anywhere;}
+@media(max-width:820px){
+  #kpiDetail .kpi-count-detail > .bar-row .lbl{width:auto;}
+  #kpiDetail .kpi-count-detail .kpi-volume-tambon .bar-row{
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+  }
+}
 
 /* ===== EXEC HERO: KPI CARDS (LEFT) + MAP & CHARTS (RIGHT) =====
    แต่ละคอลัมน์ใช้ความสูงตามเนื้อหาของตัวเอง เพื่อไม่ให้รายการตำบลจำนวนมากบังคับความสูงของแผนที่หรือกลับกัน */
@@ -2441,6 +2515,7 @@ function execRecordPass(r) {
   if (execFilter.type   && r.type   !== execFilter.type)   return false;
   if (crossFilter.type    && r.type    !== crossFilter.type)    return false;
   if (crossFilter.tambon  && r.tambon  !== crossFilter.tambon)  return false;
+  if (!scopedVillageMatches(r, r.tambon)) return false;
   if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
   if (!execExtraPass(r)) return false;
   return true;
@@ -2464,6 +2539,7 @@ function agencyPass(r) {
   if (execFilter.type && r.type !== execFilter.type) return false;
   if (crossFilter.type && r.type !== crossFilter.type) return false;
   if (crossFilter.tambon && tbKey !== crossFilter.tambon) return false;
+  if (!scopedVillageMatches(r, tbKey)) return false;
   if (execFilter.status || execFilter.problem || crossFilter.problem) {
     if (!isInspectedAgency(r)) return false;
     if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
@@ -2481,7 +2557,10 @@ function getPlanMapData() {
 function setCrossFilter(key, val) {
   if (crossFilter[key] === val) crossFilter[key] = null; // toggle off
   else crossFilter[key] = val;
-  if(key==='tambon') resetKpiTambonExpansion();
+  if(key==='tambon'){
+    if(crossFilter.village) crossFilter.village=null;
+    resetKpiTambonExpansion();
+  }
   updateCrossFilterBar();
   runBuildExec();
 }
@@ -2575,6 +2654,7 @@ function updateCrossFilterBar() {
   if (crossFilter.type)    chips.push({ key:'type',    label:'ประเภท: '+crossFilter.type });
   if (crossFilter.tambon)  chips.push({ key:'tambon',  label:'ตำบล: '+crossFilter.tambon });
   if (crossFilter.problem) chips.push({ key:'problem', label:'ปัญหา: '+crossFilter.problem });
+  if (crossFilter.village) chips.push({ key:'village', label:'หมู่บ้าน: '+escHtml(crossFilter.village.label) });
   if (chips.length === 0) { bar.style.display='none'; return; }
   bar.style.display='flex';
   bar.innerHTML = '<span class="cf-label">🎯 กรองอยู่:</span>'
@@ -3044,7 +3124,8 @@ function renderMap(data){
   const typeKey=mapState.typeEnabled?(mapState.types?[...mapState.types].sort().join(','):'ALLTYPES'):'TYPEOFF';
   const statusKey=mapState.statusEnabled?(mapState.statuses?[...mapState.statuses].sort().join(','):'ALLSTATUS'):'STATUSOFF';
   const problemKey=mapState.problemEnabled?(mapState.problems?[...mapState.problems].sort().join(','):'ALLPROBLEM'):'PROBLEMOFF';
-  const fKey=[execFilter.district,execFilter.authority,execFilter.tambon,execFilter.type,execFilter.q,execFilter.status,execFilter.problem,crossFilter.tambon,crossFilter.type,crossFilter.problem||'',tbKey,typeKey,statusKey,problemKey,mapState.sizeByVolume,mapState.photoRing].join('|');
+  const fKey=[execFilter.district,execFilter.authority,execFilter.tambon,execFilter.type,execFilter.q,execFilter.status,execFilter.problem,crossFilter.tambon,crossFilter.type,crossFilter.problem||'',tbKey,typeKey,statusKey,problemKey,mapState.sizeByVolume,mapState.photoRing].join('|')
+    +(crossFilter.village ? '|village:'+crossFilter.village.key : '');
   if(fKey!==lastMapFilterKey){
     lastMapFilterKey=fKey;
     if(fKey.replace(/\|/g,'')!==''){zoomToMarkers(map,latlngs);}
@@ -3253,6 +3334,122 @@ if(DSS_ON){
   document.getElementById('tblBody').addEventListener('click',function(e){
     const tr=e.target.closest('tr[data-id]'); if(!tr||e.target.closest('a')) return; dssPickRow(Number(tr.dataset.id)); });
 }
+function scopedVillageKey(tambon, moo, name) {
+  return JSON.stringify([tambon || '', moo, moo === null ? String(name ?? '').trim().replace(/\s+/g, ' ') : '']);
+}
+function scopedVillageMatches(record, tambon) {
+  return !AUTHORITY_MODE || !crossFilter.village
+    || crossFilter.village.key === scopedVillageKey(tambon, AREA.normalizeMoo(record.moo), record.village);
+}
+function renderScopedVillageButton(key, barHtml) {
+  const selected = crossFilter.village?.key === key;
+  return '<button type="button" class="bar-row kpi-volume-village-row'+(selected ? ' bar-row-selected' : '')
+    +'" aria-pressed="'+selected+'" data-village-key="'+escHtml(key)+'">'+barHtml+'</button>';
+}
+function scopedVillageFilterHint(groups) {
+  if(!groups.length) return '';
+  return '<div style="font-size:10.5px;color:#8a9aa0;margin-top:8px;">👆 '
+    +(DISTRICT_MODE ? 'กดดูหมู่บ้านเพื่อกางรายการ แล้วคลิกชื่อหมู่บ้าน' : 'คลิกชื่อหมู่บ้าน')
+    +'เพื่อกรองข้อมูลทั้งหน้า · คลิกซ้ำเพื่อล้าง</div>';
+}
+function bindScopedVillageButtons(panel) {
+  panel.querySelectorAll('[data-village-key]').forEach((button) => {
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const key = button.dataset.villageKey;
+      const [tambon] = JSON.parse(key);
+      const label = button.querySelector('.lbl').textContent + (DISTRICT_MODE && tambon ? ' · ต.'+tambon : '');
+      const selected = crossFilter.village?.key === key;
+      setCrossFilter('village', selected ? null : { key, tambon, label });
+      // The executive rebuild replaces the original button and its details element.
+      const next = Array.from(panel.querySelectorAll('[data-village-key]')).find((row) => row.dataset.villageKey === key);
+      if(next){
+        const details = next.closest('details');
+        if(details) details.open = true;
+        next.focus({ preventScroll: true });
+      }
+    });
+  });
+}
+function buildScopedVolumeGroups(records, recordTambon, volumeOf, authority) {
+  const tambons = new Map();
+  for (const record of records) {
+    const volume = volumeOf(record);
+    if (volume <= 0) continue;
+    const tambon = recordTambon(record) || '';
+    let group = tambons.get(tambon);
+    if (!group) {
+      group = { tambon, volume: 0, villages: new Map() };
+      tambons.set(tambon, group);
+    }
+    const moo = AREA.normalizeMoo(record.moo);
+    const name = String(record.village ?? '').trim().replace(/\s+/g, ' ');
+    const key = scopedVillageKey(tambon,moo,name);
+    let village = group.villages.get(key);
+    if (!village) {
+      village = { key, moo, name, volume: 0, configuredName: '' };
+      group.villages.set(key, village);
+    }
+    if (moo !== null && !village.configuredName) {
+      const villageAuthority = authority || AREA.resolveAuthority(record).authority;
+      village.configuredName = AREA.configuredVillageForMoo(villageAuthority, tambon, moo) || '';
+    }
+    if (!village.name) village.name = name;
+    village.volume += volume;
+    group.volume += volume;
+  }
+  return Array.from(tambons.values(), (group) => ({
+    tambon: group.tambon,
+    volume: group.volume,
+    villages: Array.from(group.villages.values(), (village) => ({
+      key: village.key,
+      moo: village.moo,
+      name: village.configuredName || village.name,
+      volume: village.volume
+    })).sort((a, b) => b.volume - a.volume)
+  })).sort((a, b) => b.volume - a.volume);
+}
+function buildScopedCountGroups(records, recordTambon, authority, maintenanceChecks) {
+  const tambons = new Map();
+  for (const record of records) {
+    const weed = maintenanceChecks && maintenanceChecks.weed(record) ? 1 : 0;
+    const shallow = maintenanceChecks && maintenanceChecks.shal(record) ? 1 : 0;
+    const total = maintenanceChecks ? weed + shallow : 1;
+    if (!total) continue;
+    const tambon = recordTambon(record) || '';
+    let group = tambons.get(tambon);
+    if (!group) {
+      group = { tambon, total: 0, weed: 0, shallow: 0, villages: new Map() };
+      tambons.set(tambon, group);
+    }
+    const moo = AREA.normalizeMoo(record.moo);
+    const name = String(record.village ?? '').trim().replace(/\s+/g, ' ');
+    const key = scopedVillageKey(tambon,moo,name);
+    let village = group.villages.get(key);
+    if (!village) {
+      village = { key, moo, name, configuredName: '', total: 0, weed: 0, shallow: 0 };
+      group.villages.set(key, village);
+    }
+    if (moo !== null && !village.configuredName) {
+      const villageAuthority = authority || AREA.resolveAuthority(record).authority;
+      village.configuredName = AREA.configuredVillageForMoo(villageAuthority, tambon, moo) || '';
+    }
+    if (!village.name) village.name = name;
+    for (const tally of [group, village]) {
+      tally.total += total;
+      tally.weed += weed;
+      tally.shallow += shallow;
+    }
+  }
+  const byTotal = (a, b) => b.total - a.total;
+  return Array.from(tambons.values(), (group) => ({
+    ...group,
+    villages: Array.from(group.villages.values(), ({ configuredName, ...village }) => ({
+      ...village,
+      name: configuredName || village.name,
+    })).sort(byTotal),
+  })).sort(byTotal);
+}
 function runBuildExec(){
   var EDATA   = getExecData();
   var N       = EDATA.length;
@@ -3327,7 +3524,7 @@ function runBuildExec(){
   var damRate   = WRS_KPI.damagedRate.rate;
   var avgVol    = WRS_KPI.volume.avg;
   var efCountEl = document.getElementById('efCount');
-  var isFiltered = execFilter.district||execFilter.authority||execFilter.tambon||execFilter.type||execFilter.q||execFilter.status||execFilter.problem||crossFilter.type||crossFilter.tambon||crossFilter.problem;
+  var isFiltered = execFilter.district||execFilter.authority||execFilter.tambon||execFilter.type||execFilter.q||execFilter.status||execFilter.problem||crossFilter.type||crossFilter.tambon||crossFilter.problem||crossFilter.village;
   updateGfChips();
   if(efCountEl){
     var dataDiag = window.__WATER_DATA_DIAGNOSTICS__ || {};
@@ -3356,6 +3553,8 @@ function runBuildExec(){
 
   var openKpi = window.__openKpiKey || '';
   var hintByKey = {types:'ตามประเภท',tambon:'ตามตำบล',problemcount:'ตามประเภทปัญหา'};
+  if(AUTHORITY_ROUTE.kind==='authority') hintByKey.volume='ตามหมู่บ้าน';
+  if(AUTHORITY_ROUTE.kind==='authority') hintByKey.total=hintByKey.maintenance='ตามหมู่บ้าน';
   document.getElementById('execKpi').innerHTML=[
     {v:WRS_KPI.total.value,l:WRS_KPI.total.label,s:WRS_KPI.total.subline,cls:'',key:'total',icon:'💧'},
     {v:WRS_KPI.types.value,l:WRS_KPI.types.label,s:WRS_KPI.types.subline,cls:'',key:'types',icon:'🗂️'},
@@ -3380,6 +3579,117 @@ function runBuildExec(){
     var el = document.getElementById('kpiDetail');
     if(!el) return;
     if(!openKpi){ el.classList.remove('open'); el.innerHTML=''; return; }
+    if(openKpi==='volume' && AUTHORITY_MODE){
+      const groups = buildScopedVolumeGroups(VOL_DATA, recTb, vol, LOCKED_AUTHORITY);
+      const volumeFormat = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 3 });
+      const villageLabel = (village) => [village.moo === null ? '' : 'ม.' + village.moo, village.name]
+        .filter(Boolean).join(' ') || 'ไม่ระบุหมู่บ้าน';
+      const volumeBar = (label, value, max) =>
+        '<span class="lbl" title="'+escHtml(label)+'">'+escHtml(label)+'</span>'
+        +'<span class="bar-track" aria-hidden="true"><span class="bar-fill" style="display:block;width:'
+        +(value/max*100).toFixed(1)+'%;background:#00838f"></span></span>'
+        +'<span class="bar-val" style="color:#00838f">'+volumeFormat.format(value)+' ลบ.ม.</span>';
+      const villageRow = (label, village, max) =>
+        renderScopedVillageButton(village.key,volumeBar(label,village.volume,max));
+      const showTambon = SCOPE_CONTEXT.tambons.length > 1 || groups.length > 1 || groups.some((group) => !group.tambon);
+      let body = '<div style="color:#6b6893;font-size:12px;padding:8px 0;">ไม่พบข้อมูลปริมาตร</div>';
+      if(groups.length && DISTRICT_MODE){
+        body = groups.map((group) => {
+          const label = group.tambon || 'ไม่ระบุตำบล';
+          const bar = volumeBar(label, group.volume, groups[0].volume);
+          const selected = crossFilter.tambon === group.tambon;
+          const parent = group.tambon
+            ? '<button type="button" class="bar-row kpi-volume-parent'+(selected ? ' bar-row-selected' : '')
+              +'" aria-pressed="'+selected+'" data-volume-tambon="'+escHtml(group.tambon)+'">'+bar+'</button>'
+            : '<div class="bar-row kpi-volume-village-row">'+bar+'</div>';
+          const expanded = crossFilter.village?.tambon === group.tambon;
+          return '<div class="kpi-volume-tambon">'+parent+'<details'+(expanded ? ' open' : '')+'><summary aria-label="ดูหมู่บ้านใน'+escHtml(label)+'">ดูหมู่บ้าน</summary>'
+            +group.villages.map((village) => villageRow(villageLabel(village), village, group.villages[0].volume)).join('')
+            +'</details></div>';
+        }).join('');
+      } else if(groups.length){
+        const villages = groups.flatMap((group) => group.villages.map((village) => ({
+          label: villageLabel(village)+(showTambon ? ' · '+(group.tambon ? 'ต.'+group.tambon : 'ไม่ระบุตำบล') : ''),
+          key: village.key, volume: village.volume
+        }))).sort((a, b) => b.volume - a.volume);
+        body = villages.map((village) => villageRow(village.label, village, villages[0].volume)).join('');
+      }
+      const title = DISTRICT_MODE ? 'ปริมาตรน้ำรวม แยกตามตำบล' : 'ปริมาตรน้ำรวม แยกตามหมู่บ้าน';
+      const hint = scopedVillageFilterHint(groups);
+      el.innerHTML = '<div class="kpi-detail-head"><div class="kpi-detail-title">📊 '+title+'</div>'
+        +'<button class="kpi-detail-close" onclick="event.stopPropagation();toggleKpiDetail(\'volume\')">✕ ปิด</button></div>'
+        +'<div class="kpi-detail-rows">'+body+'</div>'+hint;
+      el.querySelectorAll('[data-volume-tambon]').forEach((button) => {
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          setCrossFilter('tambon', button.dataset.volumeTambon);
+        });
+      });
+      bindScopedVillageButtons(el);
+      el.classList.add('open');
+      return;
+    }
+    if(AUTHORITY_MODE && (openKpi==='total' || openKpi==='maintenance')){
+      const maintenance = openKpi==='maintenance';
+      const groups = buildScopedCountGroups(maintenance ? STAT_DATA : ALL_EXEC, recTb, LOCKED_AUTHORITY,
+        maintenance ? { weed, shal } : null);
+      const color = maintenance ? '#e65100' : '#1565c0';
+      const title = (maintenance ? 'จำนวนที่ต้องบำรุงรักษา (วัชพืช + ตื้นเขิน)' : 'จำนวนแหล่งน้ำทั้งหมด')
+        + (DISTRICT_MODE ? ' แยกตามตำบล' : ' แยกตามหมู่บ้าน');
+      const tambonLabel = (tambon) => tambon || 'ไม่ระบุตำบล';
+      const villageLabel = (village) => [village.moo === null ? '' : 'ม.' + village.moo, village.name]
+        .filter(Boolean).join(' ') || 'ไม่ระบุหมู่บ้าน';
+      const bar = (label, tally, max) => {
+        const value = maintenance
+          ? 'วัชพืช '+fmtN(tally.weed)+' + ตื้นเขิน '+fmtN(tally.shallow)
+          : fmtN(tally.total)+' แห่ง';
+        return '<span class="lbl" title="'+escHtml(label)+'">'+escHtml(label)+'</span>'
+          +'<span class="bar-track" aria-hidden="true"><span class="bar-fill" style="display:block;width:'
+          +(tally.total/max*100).toFixed(1)+'%;background:'+color+'"></span></span>'
+          +'<span class="bar-val" style="color:'+color+'">'+value+'</span>';
+      };
+      const villageRow = (label, tally, max) =>
+        renderScopedVillageButton(tally.key,bar(label,tally,max));
+      let body;
+      if(!groups.length){
+        body = '<div style="color:#6b6893;font-size:12px;padding:8px 0;">'
+          +(maintenance ? 'ไม่พบรายการที่ต้องบำรุงรักษา' : 'ไม่พบข้อมูลแหล่งน้ำ')+'</div>';
+      } else if(DISTRICT_MODE){
+        body = groups.map((group) => {
+          const label = tambonLabel(group.tambon);
+          const parentBar = bar(label,group,groups[0].total);
+          const selected = crossFilter.tambon === group.tambon;
+          const parent = group.tambon
+            ? '<button type="button" class="bar-row kpi-volume-parent'+(selected ? ' bar-row-selected' : '')
+              +'" aria-pressed="'+selected+'" data-count-tambon="'+escHtml(group.tambon)+'">'+parentBar+'</button>'
+            : '<div class="bar-row kpi-volume-village-row">'+parentBar+'</div>';
+          const expanded = crossFilter.village?.tambon === group.tambon;
+          return '<div class="kpi-volume-tambon">'+parent+'<details'+(expanded ? ' open' : '')+'><summary aria-label="ดูหมู่บ้านใน'+escHtml(label)+'">ดูหมู่บ้าน</summary>'
+            +group.villages.map((village) => villageRow(villageLabel(village),village,group.villages[0].total)).join('')
+            +'</details></div>';
+        }).join('');
+      } else {
+        const showTambon = SCOPE_CONTEXT.tambons.length > 1 || groups.length > 1 || groups.some((group) => !group.tambon);
+        const villages = groups.flatMap((group) => group.villages.map((village) => ({
+          ...village,
+          label: villageLabel(village)+(showTambon ? ' · '+(group.tambon ? 'ต.' : '')+tambonLabel(group.tambon) : ''),
+        }))).sort((a,b) => b.total - a.total);
+        body = villages.map((village) => villageRow(village.label,village,villages[0].total)).join('');
+      }
+      const hint = scopedVillageFilterHint(groups);
+      el.innerHTML = '<div class="kpi-detail-head"><div class="kpi-detail-title">📊 '+title+'</div>'
+        +'<button class="kpi-detail-close" onclick="event.stopPropagation();toggleKpiDetail(\''+openKpi+'\')">✕ ปิด</button></div>'
+        +'<div class="kpi-detail-rows kpi-count-detail">'+body+'</div>'+hint;
+      el.querySelectorAll('[data-count-tambon]').forEach((button) => {
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          setCrossFilter('tambon', button.dataset.countTambon);
+        });
+      });
+      bindScopedVillageButtons(el);
+      el.classList.add('open');
+      return;
+    }
     var titles = {
       total:'จำนวนแหล่งน้ำทั้งหมด แยกตามตำบล',
       types:'จำนวนแหล่งน้ำ แยกตามประเภท',
@@ -3535,6 +3845,7 @@ function runBuildExec(){
   // ใช้ข้อมูลที่กรองด้วย "ประเภท/ปัญหา" เท่านั้น (ไม่กรองด้วยตำบล) เพื่อให้ยังเปรียบเทียบครบทั้ง 10 ตำบลได้เสมอ
   // แม้ผู้ใช้จะคลิกเลือกตำบลใดตำบลหนึ่งอยู่ก็ตาม — ตำบลที่ถูกเลือกจะถูกไฮไลต์แทนการยุบแท่งอื่นให้เป็นศูนย์
   var RISK_SURVEY_BASE = RAW.filter(function(r) {
+    if (!scopedVillageMatches(r,r.tambon)) return false;
     if (execFilter.type   && r.type   !== execFilter.type)   return false;
     if (crossFilter.type    && r.type    !== crossFilter.type)    return false;
     if (crossFilter.problem && !(r.problem && r.problem.includes(crossFilter.problem))) return false;
@@ -3544,6 +3855,7 @@ function runBuildExec(){
     return true;
   });
   var RISK_AG_BASE = AGENCY_ALL.filter(function(r) {
+    if (!scopedVillageMatches(r,recTb(r))) return false;
     if (!isInspectedAgency(r)) return false;
     if (execFilter.type && r.type !== execFilter.type) return false;
     if (crossFilter.type && r.type !== crossFilter.type) return false;
@@ -3554,7 +3866,7 @@ function runBuildExec(){
   });
   var RISK_BASE = RISK_AG_BASE.length ? RISK_SURVEY_BASE.concat(RISK_AG_BASE) : RISK_SURVEY_BASE;
   var RISK_TOTAL_VOL = RISK_SURVEY_BASE.reduce(function(s,r){return s+vol(r);},0);
-  var selectedTambon = crossFilter.tambon || execFilter.tambon || '';
+  var selectedTambon = crossFilter.village?.tambon || crossFilter.tambon || execFilter.tambon || '';
 
   var PROV_N=RISK_BASE.length, PROV_NP=RISK_BASE.filter(hasProb).length, PROV_AVG=PROV_N?PROV_NP/PROV_N*100:0;
   var RISK_TB = SURVEY_TB.slice();
@@ -3697,6 +4009,7 @@ function runBuildExec(){
       meta:['นับจากข้อมูลปัญหาที่ระบุ','บำรุงรักษา'],score:shalPct,count:shalTotal,problem:'น้ำตื้นเขิน',filter:function(){setCrossFilter('problem','น้ำตื้นเขิน');}});
   // 4) ปริมาตรน้ำกระจุกตัว (แสดงสัดส่วนจริงของตำบลที่มีปริมาตรสูงสุด)
   var VOL_RISK_AG = AGENCY_ALL.filter(function(r){
+    if (!scopedVillageMatches(r,recTb(r))) return false;
     if (!(vol(r) > 0)) return false;
     if (!agencyMatchesScope(r, execFilter.district, execFilter.authority)) return false;
     if (execFilter.type && r.type !== execFilter.type) return false;
@@ -4204,6 +4517,7 @@ function resetDetailFilters(){
   $('#fDistrict').value=LOCKED_DISTRICT;$('#fType').value='';$('#searchBox').value='';
   document.querySelectorAll('#problemChips .chip').forEach(x=>x.classList.remove('active'));
   crossFilter.tambon=null;
+  if(crossFilter.village) crossFilter.village=null;
   refreshDetailAuthorities();refreshTambonOptions();refreshMooOptions();refreshVillageOptions();
   lockAreaControls();
   updateCrossFilterBar();render();runBuildExec();
@@ -5039,6 +5353,7 @@ function pvApplyState(){
   state.moo='';state.village='';refreshMooOptions();refreshVillageOptions();
   render();
   crossFilter.tambon=state.tambon||null;
+  if(crossFilter.village) crossFilter.village=null;
   updateCrossFilterBar();
   runBuildExec();
 }

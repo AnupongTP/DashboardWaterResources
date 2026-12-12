@@ -460,33 +460,77 @@
 
   function renderLinksView(container) {
     const linksCfg = (cfg && cfg.links) || {};
-    const grid = el('div', 'sa-grid');
+    const list = el('div', 'sa-card sa-link-list');
 
     SYSTEM_LINKS.forEach((item) => {
       const url = safeHttpUrl(linksCfg[item.key]);
-      if (url) {
-        const card = el('a', 'sa-card sa-link-card');
-        card.href = url;
-        card.target = '_blank';
-        card.rel = 'noopener noreferrer';
-        card.append(
-          el('h2', 'sa-card-title', `${item.icon} ${item.title}`),
-          el('div', 'sa-card-meta', item.desc),
-          el('span', 'sa-badge is-ok', 'เปิดแท็บใหม่ ↗'),
-        );
-        grid.append(card);
+      if (url && item.key === 'report') {
+        list.append(makeReportRow(item, url));
+      } else if (url) {
+        const row = el('a', 'sa-link-card sa-link-row');
+        row.href = url;
+        row.target = '_blank';
+        row.rel = 'noopener noreferrer';
+        row.append(...linkRowText(item), linkAction(el('span', 'sa-link-open', 'เปิด ↗')));
+        list.append(row);
       } else {
-        const card = el('div', 'sa-card sa-link-card is-disabled');
-        card.append(
-          el('h2', 'sa-card-title', `${item.icon} ${item.title}`),
-          el('div', 'sa-card-meta', item.desc),
-          el('span', 'sa-badge is-neutral', 'ยังไม่ได้ตั้งลิงก์'),
-        );
-        grid.append(card);
+        const row = el('div', 'sa-link-card sa-link-row is-disabled');
+        row.append(...linkRowText(item), linkAction(el('span', 'sa-badge is-neutral', 'ยังไม่ได้ตั้งลิงก์')));
+        list.append(row);
       }
     });
 
-    container.replaceChildren(grid);
+    container.replaceChildren(list);
+  }
+
+  function linkAction(child) {
+    const action = el('div', 'sa-link-action');
+    action.append(child);
+    return action;
+  }
+
+  function linkRowText(item) {
+    const text = el('div', 'sa-link-text');
+    text.append(el('div', 'sa-link-title', item.title), el('div', 'sa-card-meta', item.desc));
+    return [el('span', 'sa-link-icon', item.icon), text];
+  }
+
+  // แถวรายงาน PDF: เลือกภาพรวมจังหวัด / อำเภอ / อปท. แล้วเปิด web app รายงานของพื้นที่นั้น (?type=&slug= แบบเดียวกับปุ่มรายงานใน LINE)
+  function makeReportRow(item, baseUrl) {
+    const row = el('div', 'sa-link-card sa-link-row sa-report-row');
+    const select = el('select', 'sa-select sa-report-select');
+    select.setAttribute('aria-label', 'เลือกพื้นที่ของรายงาน');
+    const addOpt = (parent, type, slug, label) => {
+      const opt = el('option', '', label);
+      opt.value = `${type}:${slug}`;
+      parent.append(opt);
+    };
+    addOpt(select, 'province', 'phayao', 'ภาพรวมจังหวัดพะเยา');
+    const districts = (global.DistrictRoutes && global.DistrictRoutes.entries) || [];
+    const authorities = (global.AuthorityRoutes && global.AuthorityRoutes.entries) || [];
+    if (districts.length) {
+      const g = el('optgroup', '');
+      g.label = 'อำเภอ';
+      districts.forEach((d) => addOpt(g, 'district', d.slug, 'อำเภอ' + d.district));
+      select.append(g);
+    }
+    if (authorities.length) {
+      const g = el('optgroup', '');
+      g.label = 'อปท.';
+      authorities.forEach((a) => addOpt(g, 'authority', a.slug, a.authority));
+      select.append(g);
+    }
+    const open = el('button', 'sa-link-open sa-report-open', 'เปิด ↗');
+    open.type = 'button';
+    open.addEventListener('click', () => {
+      const [type, slug] = select.value.split(':');
+      const sep = baseUrl.includes('?') ? '&' : '?';
+      global.open(`${baseUrl}${sep}type=${encodeURIComponent(type)}&slug=${encodeURIComponent(slug)}`, '_blank', 'noopener,noreferrer');
+    });
+    const action = el('div', 'sa-link-action');
+    action.append(select, open);
+    row.append(...linkRowText(item), action);
+    return row;
   }
 
   function renderSoonView(container, item) {

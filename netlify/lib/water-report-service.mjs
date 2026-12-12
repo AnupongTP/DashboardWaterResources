@@ -26,6 +26,21 @@ const READ_CORS_HEADERS = Object.freeze({
   'Access-Control-Max-Age': '86400'
 });
 
+// การ์ด "หมู่บ้านที่มีข้อมูล" ของรายงาน PDF (คำนวณเฉพาะฝั่ง API รายงาน — ไม่แตะไฟล์ของแดชบอร์ด)
+// นิยามเดียวกับ site/index.html scopedVillageKey + countScopedKnownVillages: (ตำบล, หมู่ที่, ชื่อหมู่บ้านเมื่อไม่มีหมู่ที่)
+export const REPORT_KPI_VERSION = 'villages-2026-12-13';
+
+export function countKnownVillages(records, tambonOf, normalizeMoo) {
+  const keys = new Set();
+  for (const record of records || []) {
+    const moo = normalizeMoo(record && record.moo);
+    const name = String((record && record.village) ?? '').trim().replace(/\s+/g, ' ');
+    if (moo === null && !name) continue;
+    keys.add(JSON.stringify([tambonOf(record) || '', moo, moo === null ? name : '']));
+  }
+  return keys.size;
+}
+
 function withCors(headers = {}) {
   return { ...READ_CORS_HEADERS, ...headers };
 }
@@ -157,6 +172,7 @@ export function createWaterReportHandler(deps = {}) {
         agencyVer,
         areaMod.RULESET_VERSION || '',
         summaryMod.SUMMARY_FORMULA_VERSION || '',
+        REPORT_KPI_VERSION,
         `${canonical.type}:${canonical.slug}`
       ].join('|');
       const version = 'sha256-' + crypto.createHash('sha256').update(versionInput).digest('hex');
@@ -190,6 +206,24 @@ export function createWaterReportHandler(deps = {}) {
         masterTambonSet: prepared.masterTambonSet
       });
 
+      const villageCount = countKnownVillages(
+        prepared.survey.concat(prepared.agency),
+        (r) => (r && r.source
+          ? summaryMod.agencyTambonKey(r, prepared.masterTambonSet)
+          : String((r && r.tambon) ?? '').trim()),
+        areaMod.normalizeMoo
+      );
+      const kpis = {
+        ...summary.kpis,
+        villages: {
+          key: 'villages',
+          count: villageCount,
+          value: villageCount.toLocaleString('th-TH'),
+          label: 'หมู่บ้านที่มีข้อมูล',
+          subline: 'พบแหล่งน้ำ ' + summary.kpis.total.value + ' แห่ง'
+        }
+      };
+
       const { updatedAt, dataAsOf } = formatBangkokTimestamp([
         surveyMeta && surveyMeta.metadata && surveyMeta.metadata.updatedAt,
         surveyMeta && surveyMeta.metadata && surveyMeta.metadata.sourceUpdatedAt,
@@ -208,7 +242,7 @@ export function createWaterReportHandler(deps = {}) {
         formulaVersion: summary.formulaVersion,
         updatedAt,
         dataAsOf,
-        kpis: summary.kpis,
+        kpis,
         charts: summary.charts,
         verification: summary.verification,
         tambonDetails: summary.tambonDetails

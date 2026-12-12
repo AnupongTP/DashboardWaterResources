@@ -285,7 +285,7 @@
 
     const waterCard = makeStatusCard('ข้อมูลแหล่งน้ำ', 'กำลังตรวจสอบ', 'is-neutral');
     const agencyCard = makeStatusCard('ข้อมูลหน่วยงาน', 'กำลังตรวจสอบ', 'is-neutral');
-    const activityCard = makeStatusCard('กิจกรรมข้อมูล', 'กำลังตรวจสอบ', 'is-neutral');
+    const activityCard = makeStatusCard('พื้นที่', 'กำลังตรวจสอบ', 'is-neutral');
     const quotaCard = makeStatusCard('โควตา LINE', 'กำลังตรวจสอบ', 'is-neutral');
     quotaCard.card.setAttribute('data-sa-card', 'line-quota');
 

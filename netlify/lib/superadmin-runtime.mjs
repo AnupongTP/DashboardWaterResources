@@ -1,4 +1,6 @@
 import { verifyIdTokenClaims } from './line-client.mjs';
+import { getStore } from '@netlify/blobs';
+import { REGISTRATION_STORE } from './line-registrations.mjs';
 import { createGasClient } from './superadmin-gas.mjs';
 import { createSuperadminStore, defaultSuperadminStore } from './superadmin-store.mjs';
 import { createSupabaseAdminClient } from './superadmin-supabase.mjs';
@@ -29,6 +31,8 @@ export function runtimeAdminDeps(env = process.env) {
       fetchImpl: fetch,
     }),
     lineToken,
+    lineRegistrationsStore: () => getStore({ name: REGISTRATION_STORE, consistency: 'strong' }),
+    lineAreaCodes: env.LINE_AREA_CODES,
     fetchImpl: fetch,
   };
 }

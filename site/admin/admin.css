@@ -1021,3 +1021,76 @@ button, input { font-family: inherit; }
 [hidden] {
   display: none !important;
 }
+
+/* LINE users per area (status view) */
+.sa-area-users-card {
+  grid-column: 1 / -1;
+  margin-top: 16px;
+}
+
+.sa-area-users-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sa-area-users-total {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.sa-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  margin-top: 10px;
+}
+
+.sa-area-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.sa-area-table th,
+.sa-area-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
+.sa-area-table th {
+  font-weight: 800;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.sa-area-table .is-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sa-area-row-general td {
+  font-weight: 700;
+  background: #faf9ff;
+}
+
+.sa-area-toggle {
+  margin-top: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--btn-start);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 6px 2px;
+}
+
+.sa-area-toggle:focus-visible {
+  outline: 3px solid #7c5cf0;
+  outline-offset: 3px;
+}

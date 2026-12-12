@@ -1,4 +1,5 @@
 import { adminKey, isProtectedAdmin, maskUserId, publicId } from './superadmin-store.mjs';
+import { countLineAreaUsers } from './line-area-users.mjs';
 import { generateAccountPassword, validateCustomPassword } from './superadmin-password.mjs';
 import {
   PAGE_SIZE,
@@ -203,8 +204,22 @@ export function createAdminStatusHandler(deps) {
     const auth = await requireSuperadmin(request, 'GET', deps);
     if (auth.error) return auth.error;
 
-    const lineQuota = await fetchLineQuota(deps.lineToken, deps.fetchImpl || fetch);
-    return jsonRes(200, { ok: true, lineQuota });
+    const areaUsersPromise = (async () => {
+      try {
+        const regStore = typeof deps.lineRegistrationsStore === 'function'
+          ? deps.lineRegistrationsStore()
+          : deps.lineRegistrationsStore;
+        if (!regStore) return { error: 'registrations_unavailable' };
+        return await countLineAreaUsers({ store: regStore, areaCodesJson: deps.lineAreaCodes });
+      } catch {
+        return { error: 'registrations_unavailable' };
+      }
+    })();
+    const [lineQuota, lineAreaUsers] = await Promise.all([
+      fetchLineQuota(deps.lineToken, deps.fetchImpl || fetch),
+      areaUsersPromise,
+    ]);
+    return jsonRes(200, { ok: true, lineQuota, lineAreaUsers });
   };
 }
 

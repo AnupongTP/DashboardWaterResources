@@ -290,7 +290,70 @@
     quotaCard.card.setAttribute('data-sa-card', 'line-quota');
 
     grid.append(waterCard.card, agencyCard.card, activityCard.card, quotaCard.card);
-    container.replaceChildren(grid);
+
+    const areaCard = el('article', 'sa-card sa-area-users-card');
+    areaCard.setAttribute('data-sa-card', 'line-area-users');
+    const areaHead = el('div', 'sa-area-users-head');
+    const areaTotal = el('span', 'sa-area-users-total', 'กำลังโหลด…');
+    areaHead.append(el('h2', 'sa-card-title', '👥 ผู้ใช้งาน LINE ตามพื้นที่'), areaTotal);
+    const areaBody = el('div', 'sa-area-users-body');
+    areaBody.append(el('div', 'sa-card-meta', 'กำลังโหลด…'));
+    areaCard.append(areaHead, areaBody);
+    container.replaceChildren(grid, areaCard);
+
+    function renderAreaError() {
+      areaTotal.replaceChildren(el('span', 'sa-badge is-warn', 'ผิดพลาด'));
+      areaBody.replaceChildren(el('div', 'sa-card-meta', 'โหลดข้อมูลผู้ใช้งานไม่สำเร็จ'));
+    }
+
+    function renderAreaUsers(data) {
+      if (!data || data.error || !Array.isArray(data.areas)) {
+        renderAreaError();
+        return;
+      }
+      areaTotal.textContent = `รวม ${fmtNum(data.total || 0)} คน`;
+      const general = Number(data.general) || 0;
+      const active = data.areas.filter((a) => a.count > 0);
+      const zero = data.areas.filter((a) => !(a.count > 0));
+      if (!active.length && general === 0) {
+        areaBody.replaceChildren(el('div', 'sa-card-meta', 'ยังไม่มีผู้ใช้งาน'));
+        return;
+      }
+      const makeRow = (name, codes, count, cls) => {
+        const tr = el('tr', cls || '');
+        tr.append(el('td', '', name), el('td', '', codes), el('td', 'is-num', fmtNum(count)));
+        return tr;
+      };
+      const codesText = (a) => (Array.isArray(a.codes) && a.codes.length ? a.codes.join(', ') : '–');
+      const table = el('table', 'sa-area-table');
+      const headRow = el('tr');
+      headRow.append(el('th', '', 'พื้นที่'), el('th', '', 'รหัส'), el('th', 'is-num', 'จำนวนคน'));
+      const thead = el('thead');
+      thead.append(headRow);
+      const tbody = el('tbody');
+      active.forEach((a) => tbody.append(makeRow(a.name, codesText(a), a.count)));
+      tbody.append(makeRow('ประชาชนทั่วไป', '–', general, 'sa-area-row-general'));
+      const zeroBody = el('tbody', 'sa-area-zero-body');
+      zeroBody.hidden = true;
+      zero.forEach((a) => zeroBody.append(makeRow(a.name, codesText(a), 0)));
+      table.append(thead, tbody, zeroBody);
+      const wrap = el('div', 'sa-table-wrap');
+      wrap.append(table);
+      areaBody.replaceChildren(wrap);
+      if (zero.length) {
+        const showLabel = `แสดงพื้นที่ที่ยังไม่มีผู้ใช้ (${zero.length})`;
+        const toggle = el('button', 'sa-area-toggle', showLabel);
+        toggle.type = 'button';
+        toggle.setAttribute('data-sa-action', 'toggle-zero-areas');
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.addEventListener('click', () => {
+          zeroBody.hidden = !zeroBody.hidden;
+          toggle.setAttribute('aria-expanded', zeroBody.hidden ? 'false' : 'true');
+          toggle.textContent = zeroBody.hidden ? showLabel : 'ซ่อนพื้นที่ที่ยังไม่มีผู้ใช้';
+        });
+        areaBody.append(toggle);
+      }
+    }
 
     apiJson('/api/waterresources/version').then((res) => {
       if (!res.ok) {
@@ -351,6 +414,7 @@
         handleUnauthorized();
         return;
       }
+      renderAreaUsers(res.ok && res.body ? res.body.lineAreaUsers : null);
       if (!res.ok || !res.body || !res.body.lineQuota) {
         quotaCard.badge.className = 'sa-badge is-warn';
         quotaCard.badge.textContent = 'ผิดพลาด';
@@ -387,6 +451,7 @@
       quotaCard.val.textContent = hasLimit ? `${fmtNum(used)} / ${fmtNum(q.limit)}` : `${fmtNum(used)} ข้อความ`;
       quotaCard.meta.textContent = q.type === 'limited' ? 'ประเภทโควตา: จำกัดต่อเดือน' : `ประเภท: ${q.type || 'ไม่ระบุ'}`;
     }).catch(() => {
+      renderAreaError();
       quotaCard.badge.className = 'sa-badge is-warn';
       quotaCard.badge.textContent = 'ผิดพลาด';
       quotaCard.val.textContent = '-';

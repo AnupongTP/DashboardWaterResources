@@ -79,6 +79,12 @@
   force = true
 
 [[redirects]]
+  from = "/api/line/report"
+  to = "/.netlify/functions/line-report"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/api/line/webhook"
   to = "/.netlify/functions/line-webhook"
   status = 200

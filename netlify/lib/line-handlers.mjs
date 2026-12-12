@@ -1,6 +1,7 @@
 import { findArea, areaUrl, DASHBOARD_ORIGIN } from './line-areas.mjs';
 import { lookupCode } from './line-codes.mjs';
 import { staffMenuKind } from './line-richmenu.mjs';
+import { reportUrlFor } from './line-report.mjs';
 
 // deps = {verify(idToken)->userId|null, registrations, codes()->Map}
 
@@ -43,6 +44,25 @@ export function createMeHandler(deps) {
     } catch (error) {
       return storageFailed(error);
     }
+  };
+}
+
+// ปุ่ม "รายงาน" ในริชเมนู → LIFF /line/report/ → ที่นี่: คืน URL รายงาน PDF ของพื้นที่ที่ลงทะเบียนไว้
+// ผู้ใช้ทั่วไป/ยังไม่ลงทะเบียน/พื้นที่ไม่อยู่ในระบบ → { registered: false } (หน้า LIFF พาไปตั้งค่าพื้นที่)
+export function createReportHandler(deps) {
+  return async (request) => {
+    if (request.method !== 'GET') return reply({ ok: false, error: 'method_not_allowed' }, 405, { Allow: 'GET' });
+    const userId = await authenticate(request, deps);
+    if (!userId) return reply({ ok: false, error: 'unauthorized' }, 401);
+    let record;
+    try {
+      record = await deps.registrations.get(userId);
+    } catch (error) {
+      return storageFailed(error);
+    }
+    const area = record && record.mode === 'staff' && findArea(record.type, record.slug);
+    if (!area) return reply({ registered: false });
+    return reply({ registered: true, name: area.name, url: reportUrlFor(area, deps.reportBaseUrl) });
   };
 }
 

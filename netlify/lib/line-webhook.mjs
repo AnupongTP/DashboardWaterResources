@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { findArea, DASHBOARD_ORIGIN } from './line-areas.mjs';
+import { REPORT_WEBAPP_URL, reportUrlFor } from './line-report.mjs';
 
 export const WATER_LIFF  = 'https://liff.line.me/2011020414-b0taNEeB';
 export const WATER_ADMIN = 'https://liff.line.me/2011020414-MGeiCo8P';
@@ -78,7 +79,7 @@ export const CHOOSE_GENERAL = 'action=choose-general';
 export const CHOOSE_GENERAL_FAIL_TEXT = 'ตั้งค่าไม่สำเร็จ กรุณากด "ผู้ใช้ทั่วไป" อีกครั้ง';
 
 export const REPORT_ACTION = 'action=report';
-export const REPORT_WEBAPP_URL = 'https://script.google.com/macros/s/AKfycbzYUmqGc2JfHD4n8f6Y8hf-h5RoXVI9Y1IZkUCJrk7NaJ1DrqGRV5q9Pe_BJz0JRgk8wQ/exec';
+export { REPORT_WEBAPP_URL };
 
 export function buildReportMessage(record, { reportBaseUrl, storageError } = {}) {
   if (storageError) {
@@ -106,12 +107,7 @@ export function buildReportMessage(record, { reportBaseUrl, storageError } = {})
       ])
     };
   }
-  const envBase = typeof process !== 'undefined' && process.env && process.env.LINE_REPORT_WEBAPP_URL
-    ? String(process.env.LINE_REPORT_WEBAPP_URL).trim()
-    : '';
-  const baseUrl = String(reportBaseUrl || envBase || REPORT_WEBAPP_URL).trim();
-  const sep = baseUrl.includes('?') ? '&' : '?';
-  const reportUrl = `${baseUrl}${sep}type=${encodeURIComponent(area.type)}&slug=${encodeURIComponent(area.slug)}&openExternalBrowser=1`;
+  const reportUrl = reportUrlFor(area, reportBaseUrl);
   return {
     type: 'text',
     text: `รายงานสรุปข้อมูลแหล่งน้ำ (พื้นที่: ${area.name})\nกดเปิดรายงาน PDF ด้านล่าง`,

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>รายงาน – กว๊านกักเก็บ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@600;700&family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  /* ธีมเดียวกับ /line/my/ (site/assets/dashboard-theme.css) */
+  :root {
+    --brand-start:#2a1d7a; --brand-mid:#4b34c8; --brand-end:#2f6fed;
+    --canvas:#f2f0ff; --surface:#fff; --border:#e4e0fb; --ink:#1c1b4b; --muted:#6b6893;
+    --accent:#4b34c8; --accent-soft:#efeaff; --radius:18px; --shadow:0 8px 24px rgba(61,42,170,.08);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; color:var(--ink); font-family:'Sarabun',sans-serif; background-color:var(--canvas);
+    background-image:radial-gradient(ellipse at 0 0,#ebe5ff 0,transparent 55%),radial-gradient(ellipse at 100% 0,#e5efff 0,transparent 45%);
+    display:flex; flex-direction:column; align-items:center; }
+  .app-header { width:100%; padding:18px 20px 22px; color:#fff;
+    background:radial-gradient(circle at 92% 0,rgba(255,255,255,.14) 0 56px,transparent 57px),
+      linear-gradient(115deg,var(--brand-start),var(--brand-mid) 55%,var(--brand-end));
+    box-shadow:0 8px 24px rgba(61,42,170,.2); }
+  .app-header .eyebrow { margin:0; font-family:'Prompt','Sarabun',sans-serif; font-weight:700; font-size:1.15rem; line-height:1.35; }
+  .app-header .tagline { margin:2px 0 0; color:#e5e0ff; font-size:.78rem; letter-spacing:.03em; }
+  main { width:calc(100% - 32px); max-width:460px; margin:-10px 16px 0; background:var(--surface); border:1px solid var(--border);
+    border-radius:var(--radius); padding:22px 20px; box-shadow:var(--shadow); position:relative; }
+  main::before { content:""; position:absolute; left:18px; right:18px; top:0; height:4px; border-radius:0 0 4px 4px;
+    background:linear-gradient(90deg,#2f6fed,#7c5cf0,#22c3a6,#f59e0b,#ef4f7a); }
+  .title { display:flex; align-items:center; gap:10px; margin:6px 0 4px; }
+  .chip { width:38px; height:38px; flex:none; border-radius:12px; display:grid; place-items:center; font-size:1.1rem;
+    background:linear-gradient(135deg,#6d4ff0,#4b34c8); box-shadow:0 6px 14px rgba(75,52,200,.3); }
+  h1 { margin:0; font-size:1.3rem; font-weight:800; color:var(--ink); }
+  .sub { margin:0 0 6px 48px; color:var(--muted); font-size:.95rem; }
+  button { width:100%; font:inherit; font-size:1.05rem; font-weight:700; padding:13px; border-radius:999px; cursor:pointer; margin-top:12px; }
+  .primary { color:#fff; border:0; background:linear-gradient(115deg,var(--brand-mid),var(--brand-end)); box-shadow:0 8px 18px rgba(75,52,200,.25); }
+  button:focus-visible { outline:3px solid #7c5cf0; outline-offset:3px; }
+  #status { text-align:center; font-weight:700; color:var(--accent); margin:6px 0; }
+  footer { margin:16px; color:var(--muted); font-size:.8rem; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header class="app-header">
+  <p class="eyebrow">กว๊านกักเก็บ แดชบอร์ดศูนย์ข้อมูลแหล่งน้ำ จังหวัดพะเยา</p>
+  <p class="tagline">KwanKukkeb – Phayao Water Resources Data Center Dashboard</p>
+</header>
+<main>
+  <p id="status" role="status">กำลังเปิดรายงานของพื้นที่คุณ…</p>
+
+  <section id="openedView" hidden>
+    <div class="title"><span class="chip" aria-hidden="true">📄</span><h1>เปิดรายงาน PDF แล้ว</h1></div>
+    <p class="sub" id="areaName"></p>
+    <button type="button" class="primary" id="openAgainBtn">เปิดรายงานอีกครั้ง</button>
+  </section>
+
+  <section id="noAreaView" hidden>
+    <div class="title"><span class="chip" aria-hidden="true">📍</span><h1>ยังไม่ได้ตั้งค่าพื้นที่</h1></div>
+    <p class="sub">ตั้งค่าพื้นที่รับผิดชอบก่อน แล้วกดปุ่ม "รายงาน" อีกครั้ง</p>
+    <button type="button" class="primary" id="setAreaBtn">ตั้งค่าพื้นที่</button>
+  </section>
+
+  <section id="errorView" hidden>
+    <div class="title"><span class="chip" aria-hidden="true">⚠️</span><h1>เปิดรายงานไม่สำเร็จ</h1></div>
+    <p class="sub">ระบบขัดข้องชั่วคราว กรุณาลองใหม่อีกครั้ง</p>
+    <button type="button" class="primary" id="retryBtn">ลองใหม่</button>
+  </section>
+</main>
+<footer id="userId" hidden></footer>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js" charset="utf-8"></script>
+<script src="/line/line-config.js"></script>
+<script>
+(function () {
+  'use strict';
+  const TIMEOUT_MS = 8000;
+  const cfg = window.LINE_LIFF || {};
+  const $ = (id) => document.getElementById(id);
+  let reportUrl = '';
+
+  function show(view) {
+    $('status').hidden = true;
+    for (const id of ['openedView', 'noAreaView', 'errorView']) $(id).hidden = id !== view;
+  }
+  function fail() { show('errorView'); }
+
+  // ID token หมดอายุ (401): logout แล้ว login ใหม่ 1 ครั้ง กันวนลูปด้วย ?relogin=1 (แบบเดียวกับ /line/my/)
+  function relogin() {
+    const url = new URL(location.href);
+    if (url.searchParams.get('relogin') === '1') return false;
+    url.searchParams.set('relogin', '1');
+    setTimeout(fail, TIMEOUT_MS);
+    liff.logout();
+    if (liff.isInClient()) location.replace(url.href);
+    else liff.login({ redirectUri: url.href });
+    return true;
+  }
+
+  function freshToken() {
+    const token = liff.getIDToken();
+    const decoded = token && liff.getDecodedIDToken();
+    return Boolean(token && decoded && decoded.exp * 1000 > Date.now());
+  }
+
+  function withTimeout(promise, ms) {
+    return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+  }
+
+  async function api(path, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(path, { method: 'GET', headers: { Authorization: 'Bearer ' + liff.getIDToken() }, signal: controller.signal });
+      const body = await res.json().catch(() => ({}));
+      return { status: res.status, body };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // เปิด PDF นอกแอป LINE (เบราว์เซอร์ของเครื่อง) — นอกแอป LINE เปิดในแท็บนี้เลย
+  function openReport() {
+    if (liff.isInClient()) liff.openWindow({ url: reportUrl, external: true });
+    else location.replace(reportUrl);
+  }
+
+  function showUserId() {
+    try {
+      const sub = (liff.getDecodedIDToken() || {}).sub || '';
+      if (sub.length > 6) {
+        $('userId').textContent = 'รหัสผู้ใช้: ' + sub.slice(0, 4) + '…' + sub.slice(-2);
+        $('userId').hidden = false;
+      }
+    } catch (error) { /* ไม่กระทบการใช้งาน */ }
+  }
+
+  async function start() {
+    if (!cfg.reportId || typeof liff === 'undefined') return fail();
+    await withTimeout(liff.init({ liffId: cfg.reportId }), TIMEOUT_MS);
+    if (!liff.isLoggedIn()) {
+      liff.login({ redirectUri: location.href });
+      return;
+    }
+    if (!freshToken()) {
+      if (!relogin()) fail();
+      return;
+    }
+    showUserId();
+    const result = await api('/api/line/report', TIMEOUT_MS);
+    if (result.status === 401 && relogin()) return;
+    if (result.status !== 200) return fail();
+    if (!result.body.registered || !result.body.url) return show('noAreaView');
+    reportUrl = result.body.url;
+    $('areaName').textContent = 'พื้นที่: ' + (result.body.name || '');
+    openReport();
+    show('openedView');
+    if (liff.isInClient()) setTimeout(() => liff.closeWindow(), 1500);
+  }
+
+  $('openAgainBtn').addEventListener('click', openReport);
+  $('setAreaBtn').addEventListener('click', () => {
+    location.href = 'https://liff.line.me/' + cfg.myId + '?change=1';
+  });
+  $('retryBtn').addEventListener('click', () => {
+    const url = new URL(location.href);
+    url.searchParams.delete('relogin');
+    location.replace(url.href);
+  });
+
+  start().catch(fail);
+})();
+</script>
+</body>
+</html>

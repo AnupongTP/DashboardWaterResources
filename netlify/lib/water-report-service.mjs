@@ -28,7 +28,7 @@ const READ_CORS_HEADERS = Object.freeze({
 
 // การ์ด "หมู่บ้านที่มีข้อมูล" ของรายงาน PDF (คำนวณเฉพาะฝั่ง API รายงาน — ไม่แตะไฟล์ของแดชบอร์ด)
 // นิยามเดียวกับ site/index.html scopedVillageKey + countScopedKnownVillages: (ตำบล, หมู่ที่, ชื่อหมู่บ้านเมื่อไม่มีหมู่ที่)
-export const REPORT_KPI_VERSION = 'villages-2026-12-16';
+export const REPORT_KPI_VERSION = 'villages-2026-12-16b';
 
 export function countKnownVillages(records, tambonOf, normalizeMoo) {
   const keys = new Set();
@@ -83,7 +83,8 @@ export function buildVillageDetails({ survey, agency, tambonOf, normalizeMoo, vi
       surveyCount: g.survey,
       agencyCount: g.all.length - g.survey,
       volume: Math.round(g.all.reduce((sum, r) => sum + effectiveVolume(r), 0)),
-      usablePct: g.stat.length ? +(usable / g.stat.length * 100).toFixed(1) : 0
+      usablePct: g.stat.length ? +(usable / g.stat.length * 100).toFixed(1) : 0,
+      statDenominator: g.stat.length
     };
   };
   const rows = known.map((g) => {

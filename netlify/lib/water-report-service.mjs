@@ -28,7 +28,7 @@ const READ_CORS_HEADERS = Object.freeze({
 
 // การ์ด "หมู่บ้านที่มีข้อมูล" ของรายงาน PDF (คำนวณเฉพาะฝั่ง API รายงาน — ไม่แตะไฟล์ของแดชบอร์ด)
 // นิยามเดียวกับ site/index.html scopedVillageKey + countScopedKnownVillages: (ตำบล, หมู่ที่, ชื่อหมู่บ้านเมื่อไม่มีหมู่ที่)
-export const REPORT_KPI_VERSION = 'villages-2026-12-13';
+export const REPORT_KPI_VERSION = 'villages-2026-12-16';
 
 export function countKnownVillages(records, tambonOf, normalizeMoo) {
   const keys = new Set();
@@ -39,6 +39,60 @@ export function countKnownVillages(records, tambonOf, normalizeMoo) {
     keys.add(JSON.stringify([tambonOf(record) || '', moo, moo === null ? name : '']));
   }
   return keys.size;
+}
+
+// ตาราง "รายละเอียดรายหมู่บ้าน" ของรายงาน อปท. — สูตรเดียวกับ tambonDetails ของ water-report-summary.js
+// กลุ่มตามหมู่บ้าน (ตำบล, หมู่ที่, ชื่อเมื่อไม่มีหมู่ที่); แถว "ไม่ระบุหมู่บ้าน" ท้ายสุด
+export function buildVillageDetails({ survey, agency, tambonOf, normalizeMoo, villageNameFor, isUsable, isInspectedAgency, effectiveVolume }) {
+  const groups = new Map();
+  const unknown = { tambon: '', moo: null, name: '', all: [], survey: 0, stat: [] };
+  const add = (record, isSurvey) => {
+    const moo = normalizeMoo(record && record.moo);
+    const name = String((record && record.village) ?? '').trim().replace(/\s+/g, ' ');
+    let group = unknown;
+    if (moo !== null || name) {
+      const tambon = tambonOf(record) || '';
+      const key = JSON.stringify([tambon, moo, moo === null ? name : '']);
+      group = groups.get(key);
+      if (!group) {
+        group = { tambon, moo, name: '', all: [], survey: 0, stat: [] };
+        groups.set(key, group);
+      }
+      if (!group.name && name) group.name = name;
+    }
+    group.all.push(record);
+    if (isSurvey) group.survey += 1;
+    if (isSurvey || isInspectedAgency(record)) group.stat.push(record);
+  };
+  (survey || []).forEach((r) => add(r, true));
+  (agency || []).forEach((r) => add(r, false));
+
+  const known = Array.from(groups.values());
+  const multiTambon = new Set(known.map((g) => g.tambon)).size > 1;
+  known.sort((a, b) => a.tambon.localeCompare(b.tambon, 'th')
+    || (a.moo === null) - (b.moo === null)
+    || (a.moo || 0) - (b.moo || 0)
+    || a.name.localeCompare(b.name, 'th'));
+  const row = (g, label) => {
+    const usable = g.stat.filter(isUsable).length;
+    return {
+      village: label,
+      tambon: g.tambon,
+      moo: g.moo,
+      totalCount: g.all.length,
+      surveyCount: g.survey,
+      agencyCount: g.all.length - g.survey,
+      volume: Math.round(g.all.reduce((sum, r) => sum + effectiveVolume(r), 0)),
+      usablePct: g.stat.length ? +(usable / g.stat.length * 100).toFixed(1) : 0
+    };
+  };
+  const rows = known.map((g) => {
+    const name = (g.moo !== null && villageNameFor(g.tambon, g.moo)) || g.name;
+    const label = [g.moo === null ? '' : 'ม.' + g.moo, name].filter(Boolean).join(' ');
+    return row(g, multiTambon && g.tambon ? label + ' (ต.' + g.tambon + ')' : label);
+  });
+  if (unknown.all.length) rows.push(row(unknown, 'ไม่ระบุหมู่บ้าน'));
+  return rows;
 }
 
 function withCors(headers = {}) {
@@ -231,6 +285,21 @@ export function createWaterReportHandler(deps = {}) {
         agencyPayload && agencyPayload.generated
       ]);
 
+      const villageDetails = canonical.type === 'authority'
+        ? buildVillageDetails({
+          survey: prepared.survey,
+          agency: prepared.agency,
+          tambonOf: (r) => (r && r.source
+            ? summaryMod.agencyTambonKey(r, prepared.masterTambonSet)
+            : String((r && r.tambon) ?? '').trim()),
+          normalizeMoo: areaMod.normalizeMoo,
+          villageNameFor: (tambon, moo) => areaMod.configuredVillageForMoo(canonical.authority, tambon, moo),
+          isUsable: summaryMod.isUsable,
+          isInspectedAgency: summaryMod.isInspectedAgency,
+          effectiveVolume: summaryMod.effectiveVolume
+        })
+        : null;
+
       return jsonResponse({
         success: true,
         scope: {
@@ -245,7 +314,8 @@ export function createWaterReportHandler(deps = {}) {
         kpis,
         charts: summary.charts,
         verification: summary.verification,
-        tambonDetails: summary.tambonDetails
+        tambonDetails: summary.tambonDetails,
+        ...(villageDetails ? { villageDetails } : {})
       }, 200, commonHeaders);
     } catch (error) {
       console.error('water-report-summary GET failed', error && error.message ? error.message : error);
